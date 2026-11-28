@@ -1,89 +1,96 @@
 # Switchbotter
 
-SwitchBot のデバイスを PC（Windows / macOS）から操作するデスクトップアプリです。
-Tauri v2 ＋ React ＋ TypeScript で作っており、SwitchBot 公式 API v1.1 を使用します。
+[日本語](README.ja.md)
 
-## 主な機能（MVP）
+A desktop app for controlling your SwitchBot devices from your computer (Windows / macOS).
+Built with Tauri v2, React and TypeScript on top of the official SwitchBot API v1.1.
 
-- **初回セットアップ**：トークンとシークレットを入力して連携します。認証情報は OS の資格情報ストアに保存されます。
-- **デバイス一覧**：カテゴリ別にタイルで表示します（照明、プラグ、カーテン、ロック、温湿度計など）。
-- **操作**：ON/OFF、明るさ、カーテンの開閉と開度、施錠/解錠（解錠は2回押しで実行）、ロボット掃除機
-- **赤外線リモコン**：エアコン（温度・モード・風量）、テレビ、照明、DIY リモコン（ボタン名を指定して送信）
-- **シーン実行**
-- **自動更新**：オフ / 1 / 5 / 15 / 30分から選べます。ウィンドウが隠れている間は API を呼びません。
-- **並べ替え**：タイルやシーンをドラッグ＆ドロップで並べ替えられ、順番は保存されます。
-- **お気に入り・非表示**：タイルを右クリックして設定します。非表示にしたデバイスは設定画面から再表示できます。
-- **状態サマリー**：「すべて」画面の上部に「照明 2台オン」「すべて施錠」などを表示します。
-- **クイックパネル**：トレイアイコン（macOS ではメニューバー）を左クリックすると、お気に入りとシーンをすぐ操作できます。右クリックではメニューを表示します。
-- **常駐**：ウィンドウを閉じるとトレイに格納されます。「ログイン時に起動」にも対応しています。多重起動はしません。
-- **ショートカット**：
-  - `Ctrl + Alt + S`（macOS は `⌘ ⌥ S`）：ウィンドウの表示切り替え（どのアプリからでも使えます）
-  - `Ctrl + R`：すべて更新
-  - `Ctrl + F`：検索
-  - `Ctrl + ,`：設定
-- ウィンドウの位置とサイズを記憶します。
-- **多言語対応**：日本語 / English / 简体中文 / 繁體中文 / 한국어 / Deutsch / Français。既定では OS の言語に合わせ、設定画面から切り替えることもできます。
+## Features
 
-## 翻訳の追加・修正
+- **Setup**: Connect by entering your token and secret. Credentials are stored in the OS credential store.
+- **Devices**: Shown as tiles grouped by category (lights, plugs, curtains, locks, thermo-hygrometers and more).
+- **Controls**: On/off, brightness, curtain open/close and position, lock/unlock (unlock requires a second press), robot vacuums.
+- **IR remotes**: Air conditioners (temperature, mode, fan speed), TVs, lights and DIY remotes (send by button name).
+- **Scenes**: Run scenes created in the SwitchBot app.
+- **Auto-refresh**: Off / 1 / 5 / 15 / 30 minutes. No API calls are made while the window is hidden.
+- **Reordering**: Drag and drop tiles and scenes; the order is saved.
+- **Favorites & hidden devices**: Right-click a tile to set them. Hidden devices can be restored in Settings.
+- **Status summary**: The "All" view shows chips such as "Lights: 2 on" or "Locks: All locked".
+- **Quick panel**: Left-click the tray icon (menu bar on macOS) to control favorites and scenes. Right-click opens the menu.
+- **Runs in the background**: Closing the window keeps the app in the tray. Supports launch at login and prevents multiple instances.
+- **Keyboard shortcuts**:
+  - `Ctrl + Alt + S` (`⌘ ⌥ S` on macOS): show / hide the window from any app
+  - `Ctrl + R`: refresh all
+  - `Ctrl + F`: search
+  - `Ctrl + ,`: settings
+- **Look & feel**: macOS-style design with translucent window effects (Mica on Windows 11, vibrancy on macOS) and dark mode.
+- **Window buttons**: Choose from Original (default), macOS, Graphite, Windows and GNOME styles on Windows / Linux. macOS uses the native buttons.
+- Remembers the window position and size.
+- **Languages**: 日本語 / English / 简体中文 / 繁體中文 / 한국어 / Deutsch / Français. Follows the OS language by default and can be changed in Settings.
 
-- 辞書は `src/i18n/` にあり、`ja.ts` が基準です。
-- キーを追加したら、すべての言語ファイルに同じキーを追加してください。抜けていると `npm run build`（型チェック）がエラーになります。
-- 新しい言語を足すときは、辞書ファイルを作ってから、`src/i18n/index.tsx` の `LANGS` と `DICTS` に登録します。
-- Rust 側はエラーコード（`code` / `status` / `detail`）だけを返し、表示する文言はフロントエンドで組み立てます。
-- **見た目**：macOS 風のデザイン。すりガラス（Windows 11 は Mica、macOS は vibrancy）とダークモードに対応しています。
+## Requirements
 
-## 必要なもの
+- Node.js 18 or later
+- Rust (stable)
+- Windows: WebView2 (included in Windows 11) and Visual Studio C++ Build Tools
+- macOS: Xcode Command Line Tools
+- A SwitchBot Hub (required to control BLE devices such as Bot and Curtain via the cloud)
 
-- Node.js 18 以上
-- Rust（stable）
-- Windows：WebView2（Windows 11 には標準で入っています）、Visual Studio C++ Build Tools
-- macOS：Xcode Command Line Tools
-- SwitchBot ハブ（Bot やカーテンなどの BLE デバイスをクラウドから操作するのに必要です）
-
-## 開発
+## Development
 
 ```bash
 npm install
-npm run tauri dev     # アプリを起動（ホットリロードあり）
-npm run tauri build   # インストーラーを作成（src-tauri/target/release/bundle/）
+npm run tauri dev     # run the app with hot reload
+npm run tauri build   # build installers (src-tauri/target/release/bundle/)
 ```
 
-`npm run dev` で起動した Vite の画面（http://localhost:1420）をブラウザで開くと、**デモデータ**（`src/mock.ts`）で UI を確認できます。
+Opening the Vite dev server (http://localhost:1420, started by `npm run dev`) in a regular browser shows the UI with **demo data** (`src/mock.ts`).
 
-## トークンとシークレットの取得方法
+## Getting your token and secret
 
-1. スマホの SwitchBot アプリで「プロフィール」→「設定」を開く
-2. 「アプリバージョン」を10回タップする
-3. 表示される「開発者向けオプション」からトークンとクライアントシークレットをコピーする
+1. In the SwitchBot app on your phone, open Profile → Preferences
+2. Tap "App Version" 10 times
+3. Copy the token and client secret from the "Developer Options" that appear
 
-> デバイスごとに SwitchBot アプリで「クラウドサービス」を有効にしてください。無効なデバイスはタイルが薄く表示されます。
+> Enable "Cloud Service" for each device in the SwitchBot app. Devices with it disabled are shown dimmed.
 
-## 構成
+## Translations
+
+- Dictionaries live in `src/i18n/`; `ja.ts` defines the keys.
+- When adding a key, add it to every language file. Missing keys fail the type check in `npm run build`.
+- To add a language, create a dictionary file and register it in `LANGS` and `DICTS` in `src/i18n/index.tsx`.
+- The Rust side only returns error codes (`code` / `status` / `detail`); messages are built in the frontend.
+
+## Project structure
 
 ```
-src/                     フロントエンド（React）
-  api.ts                 Rust コマンドの呼び出しと型
-  devices.ts             デバイス種別の分類・カテゴリ定義
-  mock.ts                ブラウザ確認用のデモデータ
+src/                     Frontend (React)
+  api.ts                 Calls to Rust commands and API types
+  devices.ts             Device kinds, categories and status summaries
+  prefs.ts               Favorites, hidden devices and ordering
+  windowControls.ts      Window button style setting
+  mock.ts                Demo data for browser previews
+  i18n/                  Translations
   components/
-    Home.tsx             メイン画面（取得・自動更新・コマンド送信）
-    DeviceCard.tsx       実デバイスのタイル
-    RemoteCard.tsx       赤外線リモコンのタイル
-    Onboarding.tsx       初回セットアップ
-    Settings.tsx         設定シート
-    SortableGrid.tsx     ドラッグ＆ドロップで並べ替えられるグリッド（@dnd-kit）
-    TrayPanel.tsx        トレイのクイックパネル（同じフロントエンドを別ウィンドウで表示）
-  prefs.ts               お気に入り・非表示・並び順の保存
-src-tauri/               バックエンド（Rust）
-  src/switchbot.rs       API クライアント（HMAC-SHA256 署名）
-  src/credentials.rs     資格情報ストアへの保存（keyring）
-  src/lib.rs             Tauri コマンド・トレイ・ショートカット・すりガラス
+    Home.tsx             Main view (fetching, auto-refresh, commands)
+    DeviceCard.tsx       Tile for a physical device
+    RemoteCard.tsx       Tile for an IR remote
+    Onboarding.tsx       First-run setup
+    Settings.tsx         Settings sheet
+    SortableGrid.tsx     Drag-and-drop grid (@dnd-kit)
+    TrayPanel.tsx        Tray quick panel (same frontend in a separate window)
+    WindowControls.tsx   Close / minimize / maximize buttons
+src-tauri/               Backend (Rust)
+  src/switchbot.rs       API client (HMAC-SHA256 signing)
+  src/credentials.rs     Credential storage (keyring)
+  src/error.rs           Error codes returned to the frontend
+  src/lib.rs             Tauri commands, tray, shortcuts, window effects
 ```
 
-API 通信と署名はすべて Rust 側で行うため、シークレットが WebView（JavaScript）に渡ることはありません。
+All API requests and signing happen in Rust, so the secret is never exposed to the WebView (JavaScript).
 
-## 注意事項
+## Notes
 
-- API の呼び出しは1日10,000回までです。設定画面に1日あたりの推定呼び出し回数が表示されます。
-- 赤外線リモコンは状態を取得できないため、最後に操作した状態を表示しています。
-- macOS で透過ウィンドウを使うため `macOSPrivateApi` を有効にしています。そのため Mac App Store には提出できません（通常の配布は問題ありません）。
+- The SwitchBot API allows 10,000 calls per day. Settings shows the estimated daily usage.
+- IR remotes cannot report their state, so the app shows the last command sent.
+- `macOSPrivateApi` is enabled for transparent windows on macOS, which means the app cannot be submitted to the Mac App Store (regular distribution is fine).
