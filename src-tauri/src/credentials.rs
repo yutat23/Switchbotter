@@ -4,6 +4,8 @@
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AppError, AppResult};
+
 const SERVICE: &str = "com.switchbotter.app";
 const USER: &str = "switchbot-api";
 
@@ -13,30 +15,30 @@ pub struct Credentials {
     pub secret: String,
 }
 
-fn entry() -> Result<Entry, String> {
-    Entry::new(SERVICE, USER).map_err(|e| format!("資格情報ストアを開けませんでした: {e}"))
+fn entry() -> AppResult<Entry> {
+    Entry::new(SERVICE, USER).map_err(|e| AppError::with("keychain", e))
 }
 
-pub fn load() -> Result<Option<Credentials>, String> {
+pub fn load() -> AppResult<Option<Credentials>> {
     match entry()?.get_password() {
         Ok(s) => serde_json::from_str(&s)
             .map(Some)
-            .map_err(|e| format!("保存された認証情報が壊れています: {e}")),
+            .map_err(|e| AppError::with("keychain", e)),
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("認証情報を読み込めませんでした: {e}")),
+        Err(e) => Err(AppError::with("keychain", e)),
     }
 }
 
-pub fn save(creds: &Credentials) -> Result<(), String> {
-    let json = serde_json::to_string(creds).map_err(|e| e.to_string())?;
+pub fn save(creds: &Credentials) -> AppResult<()> {
+    let json = serde_json::to_string(creds).map_err(|e| AppError::with("internal", e))?;
     entry()?
         .set_password(&json)
-        .map_err(|e| format!("認証情報を保存できませんでした: {e}"))
+        .map_err(|e| AppError::with("keychain", e))
 }
 
-pub fn clear() -> Result<(), String> {
+pub fn clear() -> AppResult<()> {
     match entry()?.delete_credential() {
         Ok(_) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("認証情報を削除できませんでした: {e}")),
+        Err(e) => Err(AppError::with("keychain", e)),
     }
 }

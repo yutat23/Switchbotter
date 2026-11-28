@@ -1,4 +1,5 @@
 mod credentials;
+mod error;
 mod switchbot;
 
 use std::{
@@ -10,6 +11,7 @@ use std::{
 };
 
 use credentials::Credentials;
+use error::{AppError, AppResult};
 use reqwest::Method;
 use serde_json::{json, Value};
 use tauri::{
@@ -32,20 +34,29 @@ struct AppState {
     vibrancy: AtomicBool,
     /// パネルがフォーカス喪失で閉じた時刻（トレイクリックで即再表示されるのを防ぐ）
     panel_hidden_at: Mutex<Option<Instant>>,
+    /// トレイメニューの項目（表示言語に合わせて文言を差し替える）
+    tray_items: Mutex<Option<TrayItems>>,
+}
+
+struct TrayItems {
+    show: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+fn lock_err<T>(_: T) -> AppError {
+    AppError::with("internal", "lock poisoned")
 }
 
 impl AppState {
-    fn creds(&self) -> Result<Credentials, String> {
-        let mut guard = self.creds.lock().map_err(|_| "内部エラー".to_string())?;
+    fn creds(&self) -> AppResult<Credentials> {
+        let mut guard = self.creds.lock().map_err(lock_err)?;
         if guard.is_none() {
             *guard = credentials::load()?;
         }
-        guard
-            .clone()
-            .ok_or_else(|| "認証情報が設定されていません".to_string())
+        guard.clone().ok_or_else(|| AppError::new("noCredentials"))
     }
 
-    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> AppResult<Value> {
         let creds = self.creds()?;
         switchbot::request(&self.client, &creds, method, path, body).await
     }
@@ -63,35 +74,35 @@ async fn save_credentials(
     state: State<'_, AppState>,
     token: String,
     secret: String,
-) -> Result<(), String> {
+) -> AppResult<()> {
     let creds = Credentials {
         token: token.trim().to_string(),
         secret: secret.trim().to_string(),
     };
     if creds.token.is_empty() || creds.secret.is_empty() {
-        return Err("トークンとシークレットを入力してください".into());
+        return Err(AppError::new("emptyCredentials"));
     }
     // 実際に API を呼んで有効か確認してから保存する
     switchbot::request(&state.client, &creds, Method::GET, "/devices", None).await?;
     credentials::save(&creds)?;
-    *state.creds.lock().map_err(|_| "内部エラー".to_string())? = Some(creds);
+    *state.creds.lock().map_err(lock_err)? = Some(creds);
     Ok(())
 }
 
 #[tauri::command]
-fn clear_credentials(state: State<'_, AppState>) -> Result<(), String> {
+fn clear_credentials(state: State<'_, AppState>) -> AppResult<()> {
     credentials::clear()?;
-    *state.creds.lock().map_err(|_| "内部エラー".to_string())? = None;
+    *state.creds.lock().map_err(lock_err)? = None;
     Ok(())
 }
 
 #[tauri::command]
-async fn get_devices(state: State<'_, AppState>) -> Result<Value, String> {
+async fn get_devices(state: State<'_, AppState>) -> AppResult<Value> {
     state.call(Method::GET, "/devices", None).await
 }
 
 #[tauri::command]
-async fn get_device_status(state: State<'_, AppState>, device_id: String) -> Result<Value, String> {
+async fn get_device_status(state: State<'_, AppState>, device_id: String) -> AppResult<Value> {
     state
         .call(Method::GET, &format!("/devices/{device_id}/status"), None)
         .await
@@ -104,7 +115,7 @@ async fn send_command(
     command: String,
     parameter: Option<Value>,
     command_type: Option<String>,
-) -> Result<Value, String> {
+) -> AppResult<Value> {
     let body = json!({
         "command": command,
         "parameter": parameter.unwrap_or_else(|| json!("default")),
@@ -116,12 +127,12 @@ async fn send_command(
 }
 
 #[tauri::command]
-async fn get_scenes(state: State<'_, AppState>) -> Result<Value, String> {
+async fn get_scenes(state: State<'_, AppState>) -> AppResult<Value> {
     state.call(Method::GET, "/scenes", None).await
 }
 
 #[tauri::command]
-async fn execute_scene(state: State<'_, AppState>, scene_id: String) -> Result<Value, String> {
+async fn execute_scene(state: State<'_, AppState>, scene_id: String) -> AppResult<Value> {
     state
         .call(Method::POST, &format!("/scenes/{scene_id}/execute"), None)
         .await
@@ -144,21 +155,32 @@ fn hide_tray_panel(app: AppHandle) {
 }
 
 #[tauri::command]
-fn get_autostart(app: AppHandle) -> Result<bool, String> {
+fn get_autostart(app: AppHandle) -> AppResult<bool> {
     app.autolaunch()
         .is_enabled()
-        .map_err(|e| format!("自動起動の状態を取得できませんでした: {e}"))
+        .map_err(|e| AppError::with("autostart", e))
 }
 
 #[tauri::command]
-fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+fn set_autostart(app: AppHandle, enabled: bool) -> AppResult<()> {
     let launcher = app.autolaunch();
     let result = if enabled {
         launcher.enable()
     } else {
         launcher.disable()
     };
-    result.map_err(|e| format!("自動起動を設定できませんでした: {e}"))
+    result.map_err(|e| AppError::with("autostart", e))
+}
+
+/// トレイメニューの文言を表示言語に合わせて差し替える
+#[tauri::command]
+fn set_tray_labels(state: State<'_, AppState>, open: String, quit: String) {
+    if let Ok(guard) = state.tray_items.lock() {
+        if let Some(items) = guard.as_ref() {
+            let _ = items.show.set_text(open);
+            let _ = items.quit.set_text(quit);
+        }
+    }
 }
 
 // ---------- ウィンドウ操作 ----------
@@ -296,6 +318,7 @@ pub fn run() {
             creds: Mutex::new(None),
             vibrancy: AtomicBool::new(false),
             panel_hidden_at: Mutex::new(None),
+            tray_items: Mutex::new(None),
         })
         // ログイン時の自動起動（自動起動時は --minimized でトレイに常駐したまま起動）
         .plugin(tauri_plugin_autostart::init(
@@ -323,10 +346,14 @@ pub fn run() {
 
             // タスクトレイ（macOS ではメニューバー）
             // 左クリック: クイックパネル / 右クリック: メニュー
-            let show = MenuItem::with_id(app, "show", "Switchbotter を開く", true, None::<&str>)?;
+            // 文言は起動後にフロントエンドから表示言語に合わせて差し替えられる（set_tray_labels）
+            let show = MenuItem::with_id(app, "show", "Open Switchbotter", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
-            let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &sep, &quit])?;
+            if let Ok(mut items) = app.state::<AppState>().tray_items.lock() {
+                *items = Some(TrayItems { show: show.clone(), quit: quit.clone() });
+            }
             let mut tray = TrayIconBuilder::with_id("main")
                 .tooltip("Switchbotter")
                 .menu(&menu)
@@ -407,6 +434,7 @@ pub fn run() {
             hide_tray_panel,
             get_autostart,
             set_autostart,
+            set_tray_labels,
         ])
         .run(tauri::generate_context!())
         .expect("アプリの起動に失敗しました");

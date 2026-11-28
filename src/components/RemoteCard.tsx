@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { loadLocal, saveLocal } from "../api";
-import { AC_MODES, acParam, DEFAULT_AC, irKeys, remoteKindOf, type AcState, type RemoteItem } from "../devices";
+import { AC_FANS, AC_MODES, acParam, DEFAULT_AC, irKeys, remoteKindOf, type AcState, type RemoteItem } from "../devices";
+import { useI18n, type TFn } from "../i18n";
 import { Pill, Segmented, Spinner } from "./Controls";
 import { Icon } from "./Icon";
 
@@ -12,17 +13,11 @@ interface Props {
   onCommand: (command: string, parameter?: unknown, commandType?: string) => Promise<boolean>;
 }
 
-const AC_FANS = [
-  { value: 1, label: "自動" },
-  { value: 2, label: "弱" },
-  { value: 3, label: "中" },
-  { value: 4, label: "強" },
-];
-
 /**
  * 赤外線リモコン。赤外線は状態を取得できないため、最後に送った状態をローカルに記憶して表示する。
  */
 export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
+  const { t } = useI18n();
   const kind = remoteKindOf(remote.remoteType);
   const keys = irKeys(remote.deviceId);
   const [on, setOnState] = useState<boolean>(() => loadLocal(keys.on, false));
@@ -63,18 +58,28 @@ export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
       <>
         <div className="ac-row">
           <div className="stepper">
-            <Pill icon="minus" disabled={busy || ac.temp <= 16} onClick={() => sendAc({ ...ac, temp: ac.temp - 1 })} title="温度を下げる" />
+            <Pill icon="minus" disabled={busy || ac.temp <= 16} onClick={() => sendAc({ ...ac, temp: ac.temp - 1 })} title={t("ac.tempDown")} />
             <span className="stepper-value">{ac.temp}<small>℃</small></span>
-            <Pill icon="plus" disabled={busy || ac.temp >= 30} onClick={() => sendAc({ ...ac, temp: ac.temp + 1 })} title="温度を上げる" />
+            <Pill icon="plus" disabled={busy || ac.temp >= 30} onClick={() => sendAc({ ...ac, temp: ac.temp + 1 })} title={t("ac.tempUp")} />
           </div>
           <Pill icon="power" tone={ac.on ? "accent" : undefined} disabled={busy} onClick={() => sendAc({ ...ac, on: !ac.on })}>
-            {ac.on ? "停止" : "運転"}
+            {ac.on ? t("ac.stop") : t("ac.run")}
           </Pill>
         </div>
-        <Segmented options={AC_MODES} value={ac.mode} disabled={busy} onChange={(mode) => sendAc({ ...ac, mode })} />
+        <Segmented
+          options={AC_MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
+          value={ac.mode}
+          disabled={busy}
+          onChange={(mode) => sendAc({ ...ac, mode })}
+        />
         <div className="ac-fan">
-          <span className="label">風量</span>
-          <Segmented options={AC_FANS} value={ac.fan} disabled={busy} onChange={(fan) => sendAc({ ...ac, fan })} />
+          <span className="label">{t("ac.fanLabel")}</span>
+          <Segmented
+            options={AC_FANS.map((f) => ({ value: f.value, label: t(f.key) }))}
+            value={ac.fan}
+            disabled={busy}
+            onChange={(fan) => sendAc({ ...ac, fan })}
+          />
         </div>
       </>
     );
@@ -90,34 +95,34 @@ export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
       >
         <input
           className="text-input small"
-          placeholder="ボタン名（アプリでの表示名）"
+          placeholder={t("ir.buttonName")}
           value={diyButton}
           onChange={(e) => setDiyButton(e.target.value)}
         />
-        <Pill icon="send" disabled={busy || !diyButton.trim()} onClick={send} title="送信" />
+        <Pill icon="send" disabled={busy || !diyButton.trim()} onClick={send} title={t("ir.send")} />
       </form>
     );
   } else {
     controls = (
       <>
         <div className="btn-row">
-          <Pill icon="power" tone={on ? "accent" : undefined} disabled={busy} onClick={() => power(true)}>オン</Pill>
-          <Pill disabled={busy} onClick={() => power(false)}>オフ</Pill>
+          <Pill icon="power" tone={on ? "accent" : undefined} disabled={busy} onClick={() => power(true)}>{t("ir.on")}</Pill>
+          <Pill disabled={busy} onClick={() => power(false)}>{t("ir.off")}</Pill>
         </div>
         {kind === "light" && (
           <div className="btn-row">
-            <Pill icon="minus" disabled={busy} onClick={() => onCommand("brightnessDown")}>暗く</Pill>
-            <Pill icon="plus" disabled={busy} onClick={() => onCommand("brightnessUp")}>明るく</Pill>
+            <Pill icon="minus" disabled={busy} onClick={() => onCommand("brightnessDown")}>{t("ir.dimmer")}</Pill>
+            <Pill icon="plus" disabled={busy} onClick={() => onCommand("brightnessUp")}>{t("ir.brighter")}</Pill>
           </div>
         )}
         {kind === "tv" && (
           <div className="btn-row">
-            <span className="label">音量</span>
-            <Pill icon="minus" disabled={busy} onClick={() => onCommand("volumeSub")} title="音量を下げる" />
-            <Pill icon="plus" disabled={busy} onClick={() => onCommand("volumeAdd")} title="音量を上げる" />
-            <span className="label">CH</span>
-            <Pill icon="down" disabled={busy} onClick={() => onCommand("channelSub")} title="前のチャンネル" />
-            <Pill icon="up" disabled={busy} onClick={() => onCommand("channelAdd")} title="次のチャンネル" />
+            <span className="label">{t("ir.volume")}</span>
+            <Pill icon="minus" disabled={busy} onClick={() => onCommand("volumeSub")} title={t("ir.volDown")} />
+            <Pill icon="plus" disabled={busy} onClick={() => onCommand("volumeAdd")} title={t("ir.volUp")} />
+            <span className="label">{t("ir.ch")}</span>
+            <Pill icon="down" disabled={busy} onClick={() => onCommand("channelSub")} title={t("ir.chDown")} />
+            <Pill icon="up" disabled={busy} onClick={() => onCommand("channelAdd")} title={t("ir.chUp")} />
           </div>
         )}
       </>
@@ -137,15 +142,18 @@ export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
         </div>
       </header>
       <div className="tile-name" title={remote.deviceName}>{remote.deviceName}</div>
-      <div className="tile-sub">{remoteSummary(remote, on, ac)}</div>
+      <div className="tile-sub">{remoteSummary(remote, on, ac, t)}</div>
       <div className="tile-controls">{controls}</div>
     </article>
   );
 }
 
-export function remoteSummary(remote: RemoteItem, on: boolean, ac: AcState) {
+export function remoteSummary(remote: RemoteItem, on: boolean, ac: AcState, t: TFn) {
   const kind = remoteKindOf(remote.remoteType);
-  if (kind === "ac") return ac.on ? `${AC_MODES.find((m) => m.value === ac.mode)?.label} ${ac.temp}℃` : "停止中";
-  if (kind === "diy") return "カスタムリモコン";
-  return on ? "オン（最後の操作）" : "オフ（最後の操作）";
+  if (kind === "ac") {
+    const mode = AC_MODES.find((m) => m.value === ac.mode);
+    return ac.on ? `${mode ? t(mode.key) : ""} ${ac.temp}℃` : t("ac.stopped");
+  }
+  if (kind === "diy") return t("ir.custom");
+  return on ? t("ir.lastOn") : t("ir.lastOff");
 }

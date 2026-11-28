@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
   api,
-  errorMessage,
   inTauri,
   isMac,
   loadLocal,
@@ -29,6 +28,7 @@ import {
   type DeviceItem,
   type RemoteItem,
 } from "../devices";
+import { useI18n } from "../i18n";
 import { CACHE, loadPrefs, sortByOrder, type StatusCache } from "../prefs";
 import { Pill, Spinner, Toggle } from "./Controls";
 import { LockButton } from "./DeviceCard";
@@ -40,6 +40,10 @@ const STALE_MS = 2 * 60_000;
 
 /** タスクトレイ（メニューバー）から開くクイックパネル */
 export function TrayPanel() {
+  const { t, err, reload: reloadLang } = useI18n();
+  const errRef = useRef(err);
+  errRef.current = err;
+
   const [list, setList] = useState<DeviceList | null>(() => loadLocal(CACHE.list, null));
   const [scenes, setScenes] = useState<Scene[]>(() => loadLocal(CACHE.scenes, []));
   const [statuses, setStatuses] = useState<Record<string, Status>>(() => loadLocal<StatusCache>(CACHE.statuses, { at: 0, data: {} }).data);
@@ -49,10 +53,10 @@ export function TrayPanel() {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [message, setMessage] = useState<{ text: string; tone: "error" | "info" } | null>(null);
 
-  const flash = (text: string, tone: "error" | "info" = "error") => {
+  const flash = useCallback((text: string, tone: "error" | "info" = "error") => {
     setMessage({ text, tone });
     setTimeout(() => setMessage((m) => (m?.text === text ? null : m)), 4000);
-  };
+  }, []);
 
   /** お気に入りの状態を取り直す */
   const fetchFavorites = useCallback(async (l: DeviceList) => {
@@ -75,6 +79,7 @@ export function TrayPanel() {
 
   const reload = useCallback(
     async (force = false) => {
+      reloadLang();
       setPrefs(loadPrefs());
       setScenes(loadLocal(CACHE.scenes, []));
       const cache = loadLocal<StatusCache>(CACHE.statuses, { at: 0, data: {} });
@@ -96,12 +101,12 @@ export function TrayPanel() {
           await fetchFavorites(l);
         }
       } catch (e) {
-        flash(errorMessage(e));
+        flash(errRef.current(e));
       } finally {
         setRefreshing(false);
       }
     },
-    [fetchFavorites],
+    [fetchFavorites, reloadLang, flash],
   );
 
   useEffect(() => {
@@ -119,7 +124,7 @@ export function TrayPanel() {
     };
   }, [reload]);
 
-  const run = async (id: string, command: string, parameter: unknown = "default", patch?: Status, physical = true, commandType = "command") => {
+  const run: RunFn = async (id, command, parameter = "default", patch, physical = true, commandType = "command") => {
     setBusy((b) => ({ ...b, [id]: true }));
     try {
       await api.sendCommand(id, command, parameter, commandType);
@@ -128,7 +133,7 @@ export function TrayPanel() {
       if (inTauri) await emit("device-command", { id, patch, physical } satisfies DeviceCommandEvent);
       return true;
     } catch (e) {
-      flash(errorMessage(e));
+      flash(err(e));
       return false;
     } finally {
       setBusy((b) => ({ ...b, [id]: false }));
@@ -139,9 +144,9 @@ export function TrayPanel() {
     setBusy((b) => ({ ...b, [s.sceneId]: true }));
     try {
       await api.executeScene(s.sceneId);
-      flash(`「${s.sceneName}」を実行しました`, "info");
+      flash(t("home.sceneDone", { name: s.sceneName }), "info");
     } catch (e) {
-      flash(errorMessage(e));
+      flash(err(e));
     } finally {
       setBusy((b) => ({ ...b, [s.sceneId]: false }));
     }
@@ -160,7 +165,7 @@ export function TrayPanel() {
       <header className="panel-head">
         <img src="/app-icon.svg" alt="" width={20} height={20} />
         <span className="panel-title">Switchbotter</span>
-        <button className="toolbar-btn" title="状態を更新" disabled={refreshing} onClick={() => reload(true)}>
+        <button className="toolbar-btn" title={t("menu.refresh")} disabled={refreshing} onClick={() => reload(true)}>
           {refreshing ? <Spinner /> : <Icon name="refresh" size={15} />}
         </button>
       </header>
@@ -168,14 +173,14 @@ export function TrayPanel() {
       <div className="panel-body">
         {needsSetup ? (
           <div className="panel-empty">
-            <p>SwitchBot との連携が必要です。</p>
-            <button className="primary-btn compact" onClick={() => api.openMainWindow()}>セットアップを開く</button>
+            <p>{t("panel.needSetup")}</p>
+            <button className="primary-btn compact" onClick={() => api.openMainWindow()}>{t("panel.openSetup")}</button>
           </div>
         ) : (
           <>
             {sortedScenes.length > 0 && (
               <section>
-                <h4>シーン</h4>
+                <h4>{t("view.scene")}</h4>
                 <div className="panel-scenes">
                   {sortedScenes.map((s) => (
                     <button key={s.sceneId} className="panel-scene" disabled={busy[s.sceneId]} onClick={() => runScene(s)}>
@@ -187,7 +192,7 @@ export function TrayPanel() {
               </section>
             )}
             <section>
-              <h4>お気に入り</h4>
+              <h4>{t("view.favorite")}</h4>
               {items.length ? (
                 <div className="qlist">
                   {items.map((x) =>
@@ -201,7 +206,7 @@ export function TrayPanel() {
               ) : (
                 <div className="panel-empty small">
                   <Icon name="star" size={20} />
-                  <p>メインウィンドウでデバイスを右クリックして「お気に入りに追加」すると、ここから操作できます。</p>
+                  <p>{t("panel.noFav")}</p>
                 </div>
               )}
             </section>
@@ -214,7 +219,7 @@ export function TrayPanel() {
       <footer className="panel-foot">
         <button className="panel-open" onClick={() => api.openMainWindow()}>
           <Icon name="external" size={14} />
-          Switchbotter を開く
+          {t("tray.open")}
         </button>
         <kbd>{isMac ? "⌘⌥S" : "Ctrl+Alt+S"}</kbd>
       </footer>
@@ -255,16 +260,17 @@ function Row({ icon, cat, on, warn, name, sub, onIcon, children }: {
 }
 
 function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolean; run: RunFn }) {
-  const sum = summarize(d, s);
+  const { t } = useI18n();
+  const sum = summarize(d, s, t);
   const disabled = busy || d.enableCloudService === false;
   const setPower = (v: boolean) => run(d.deviceId, v ? "turnOn" : "turnOff", "default", powerPatch(s, v));
   const icon = d.kind === "lock" && !sum.on && s.lockState ? "unlock" : KIND_ICON[d.kind];
 
   let action: ReactNode = null;
   if (sum.toggleable) {
-    action = <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={`${d.deviceName} の電源`} />;
+    action = <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={t("dev.power", { name: d.deviceName })} />;
   } else if (d.kind === "bot") {
-    action = <Pill disabled={disabled} onClick={() => run(d.deviceId, "press")}>押す</Pill>;
+    action = <Pill disabled={disabled} onClick={() => run(d.deviceId, "press")}>{t("dev.press")}</Pill>;
   } else if (d.kind === "lock") {
     action = <LockButton compact locked={sum.on} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />;
   } else if (d.kind === "curtain") {
@@ -274,8 +280,8 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
     };
     action = (
       <>
-        <Pill icon="up" disabled={disabled} onClick={() => move(true)} title="開く" />
-        <Pill icon="down" disabled={disabled} onClick={() => move(false)} title="閉じる" />
+        <Pill icon="up" disabled={disabled} onClick={() => move(true)} title={t("dev.open")} />
+        <Pill icon="down" disabled={disabled} onClick={() => move(false)} title={t("dev.close")} />
       </>
     );
   } else if (d.kind === "meter") {
@@ -284,8 +290,13 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
     const s1 = d.deviceType.startsWith("Robot Vacuum Cleaner S1");
     action = (
       <>
-        <Pill icon="play" disabled={disabled} title="開始" onClick={() => (s1 ? run(d.deviceId, "start") : run(d.deviceId, "startClean", { action: "sweep", param: { fanLevel: 1, times: 1 } }))} />
-        <Pill icon="home" disabled={disabled} title="ドック" onClick={() => run(d.deviceId, "dock")} />
+        <Pill
+          icon="play"
+          disabled={disabled}
+          title={t("dev.start")}
+          onClick={() => (s1 ? run(d.deviceId, "start") : run(d.deviceId, "startClean", { action: "sweep", param: { fanLevel: 1, times: 1 } }))}
+        />
+        <Pill icon="home" disabled={disabled} title={t("dev.dock")} onClick={() => run(d.deviceId, "dock")} />
       </>
     );
   }
@@ -297,7 +308,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
       on={sum.on}
       warn={sum.warn}
       name={d.deviceName}
-      sub={busy ? "送信中…" : sum.sub || d.deviceType}
+      sub={busy ? t("panel.sending") : sum.sub || d.deviceType}
       onIcon={sum.toggleable && !disabled ? () => setPower(!sum.on) : undefined}
     >
       {action}
@@ -306,6 +317,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
 }
 
 function RemoteRow({ r, busy, run }: { r: RemoteItem; busy: boolean; run: RunFn }) {
+  const { t } = useI18n();
   const kind = remoteKindOf(r.remoteType);
   const keys = irKeys(r.deviceId);
   const [on, setOn] = useState<boolean>(() => loadLocal(keys.on, false));
@@ -326,13 +338,13 @@ function RemoteRow({ r, busy, run }: { r: RemoteItem; busy: boolean; run: RunFn 
 
   const isOn = kind === "ac" ? ac.on : on;
   return (
-    <Row icon="remote" cat="remote" on={isOn} name={r.deviceName} sub={busy ? "送信中…" : remoteSummary(r, on, ac)}>
+    <Row icon="remote" cat="remote" on={isOn} name={r.deviceName} sub={busy ? t("panel.sending") : remoteSummary(r, on, ac, t)}>
       {kind === "ac" ? (
-        <Toggle checked={ac.on} disabled={busy} onChange={power} label={`${r.deviceName} の運転`} />
+        <Toggle checked={ac.on} disabled={busy} onChange={power} label={t("ac.power", { name: r.deviceName })} />
       ) : kind !== "diy" ? (
         <>
-          <Pill disabled={busy} onClick={() => power(true)}>オン</Pill>
-          <Pill disabled={busy} onClick={() => power(false)}>オフ</Pill>
+          <Pill disabled={busy} onClick={() => power(true)}>{t("ir.on")}</Pill>
+          <Pill disabled={busy} onClick={() => power(false)}>{t("ir.off")}</Pill>
         </>
       ) : null}
     </Row>

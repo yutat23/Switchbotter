@@ -1,13 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Status } from "../api";
-import { curtainCommand, fmtNum, KIND_ICON, powerPatch, summarize, type DeviceItem } from "../devices";
+import { curtainCommand, fmtNum, KIND_ICON, powerPatch, summarize, viewKey, type DeviceItem } from "../devices";
+import { useI18n } from "../i18n";
 import { Pill, Slider, Spinner, Toggle } from "./Controls";
 import { Icon } from "./Icon";
 
 export interface StatusEntry {
   data?: Status;
   loading?: boolean;
-  error?: string;
+  /** Rust から返ったエラー（表示時に翻訳する） */
+  error?: unknown;
 }
 
 /** コマンド送信。patch は成功時に楽観的に反映するステータス */
@@ -27,10 +29,11 @@ interface Props {
 }
 
 export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) {
+  const { t, err } = useI18n();
   const s: Status = entry?.data ?? {};
   const cloudOff = device.enableCloudService === false;
   const disabled = busy || cloudOff;
-  const sum = summarize(device, s);
+  const sum = summarize(device, s, t);
   const on = sum.on;
 
   const setPower = (v: boolean) => onCommand(v ? "turnOn" : "turnOff", "default", powerPatch(s, v));
@@ -44,7 +47,7 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
       if (!sum.toggleable) {
         controls = (
           <Pill icon="bot" tone="accent" disabled={disabled} onClick={() => onCommand("press")}>
-            押す
+            {t("dev.press")}
           </Pill>
         );
       }
@@ -77,7 +80,7 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
           <span className="readout-sub">{fmtNum(s.humidity, 0)}%</span>
         </div>
       );
-      sub = typeof s.CO2 === "number" ? `CO₂ ${s.CO2} ppm` : "温湿度";
+      sub = typeof s.CO2 === "number" ? `CO₂ ${s.CO2} ppm` : t(viewKey("climate"));
       break;
     case "vacuum": {
       const s1 = device.deviceType.startsWith("Robot Vacuum Cleaner S1");
@@ -90,13 +93,13 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
               s1 ? onCommand("start") : onCommand("startClean", { action: "sweep", param: { fanLevel: 1, times: 1 } })
             }
           >
-            開始
+            {t("dev.start")}
           </Pill>
           <Pill icon="pause" disabled={disabled} onClick={() => onCommand(s1 ? "stop" : "pause")}>
-            停止
+            {t("dev.stop")}
           </Pill>
           <Pill icon="home" disabled={disabled} onClick={() => onCommand("dock")}>
-            ドック
+            {t("dev.dock")}
           </Pill>
         </div>
       );
@@ -104,8 +107,8 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
     }
   }
 
-  if (cloudOff) sub = "クラウドサービスが無効です";
-  if (entry?.error) sub = <span className="err">{entry.error}</span>;
+  if (cloudOff) sub = t("st.cloudOff");
+  if (entry?.error) sub = <span className="err">{err(entry.error)}</span>;
   if (!entry?.data && entry?.loading && !cloudOff) sub = <span className="skeleton-line" />;
 
   const battery = typeof s.battery === "number" ? s.battery : undefined;
@@ -118,7 +121,7 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
           <button
             className="tile-icon clickable"
             disabled={disabled}
-            title={on ? "オフにする" : "オンにする"}
+            title={on ? t("dev.turnOff") : t("dev.turnOn")}
             onClick={() => setPower(!on)}
           >
             <Icon name={iconName} size={20} />
@@ -132,17 +135,17 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
           {(busy || (entry?.loading && entry?.data)) && <Spinner />}
           {favorite && <Icon name="star" size={12} className="fav-mark" />}
           {battery !== undefined && (
-            <span className={`battery${battery <= 20 ? " low" : ""}`} title="バッテリー残量">
+            <span className={`battery${battery <= 20 ? " low" : ""}`} title={t("dev.battery")}>
               {battery}%
             </span>
           )}
           {sum.toggleable && (
-            <Toggle checked={on} disabled={disabled} label={`${device.deviceName} の電源`} onChange={setPower} />
+            <Toggle checked={on} disabled={disabled} label={t("dev.power", { name: device.deviceName })} onChange={setPower} />
           )}
         </div>
       </header>
       {readout}
-      <div className="tile-name" title={`${device.deviceName}（${device.deviceType}）`}>
+      <div className="tile-name" title={`${device.deviceName} (${device.deviceType})`}>
         {device.deviceName}
       </div>
       <div className="tile-sub">{sub}</div>
@@ -162,6 +165,7 @@ function CurtainControls({
   disabled: boolean;
   onCommand: CommandFn;
 }) {
+  const { t } = useI18n();
   const type = device.deviceType;
   const move = (open: boolean) => {
     const c = curtainCommand(type, open);
@@ -169,11 +173,11 @@ function CurtainControls({
   };
   const openClose = (
     <div className="btn-row">
-      <Pill icon="up" disabled={disabled} onClick={() => move(true)}>開く</Pill>
+      <Pill icon="up" disabled={disabled} onClick={() => move(true)}>{t("dev.open")}</Pill>
       {(type === "Curtain" || type === "Curtain3") && (
-        <Pill icon="pause" disabled={disabled} onClick={() => onCommand("pause")} title="一時停止" />
+        <Pill icon="pause" disabled={disabled} onClick={() => onCommand("pause")} title={t("dev.pause")} />
       )}
-      <Pill icon="down" disabled={disabled} onClick={() => move(false)}>閉じる</Pill>
+      <Pill icon="down" disabled={disabled} onClick={() => move(false)}>{t("dev.close")}</Pill>
     </div>
   );
   if (type === "Blind Tilt") return openClose;
@@ -184,7 +188,12 @@ function CurtainControls({
   return (
     <>
       {openClose}
-      <Slider value={100 - pos} disabled={disabled} format={(v) => `${v}% 開`} onCommit={(v) => setPos(100 - v)} />
+      <Slider
+        value={100 - pos}
+        disabled={disabled}
+        format={(v) => t("st.percentOpen", { n: v })}
+        onCommit={(v) => setPos(100 - v)}
+      />
     </>
   );
 }
@@ -201,17 +210,18 @@ export function LockButton({
   compact?: boolean;
   onCommand: CommandFn;
 }) {
+  const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     if (!confirming) return;
-    const t = setTimeout(() => setConfirming(false), 3000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setConfirming(false), 3000);
+    return () => clearTimeout(timer);
   }, [confirming]);
 
   if (!locked) {
     return (
       <Pill icon="lock" tone="accent" disabled={disabled} onClick={() => onCommand("lock", "default", { lockState: "locked" })}>
-        {compact ? "施錠" : "施錠する"}
+        {compact ? t("dev.lockShort") : t("dev.lock")}
       </Pill>
     );
   }
@@ -229,7 +239,9 @@ export function LockButton({
         }
       }}
     >
-      {confirming ? (compact ? "もう一度" : "もう一度押して解錠") : compact ? "解錠" : "解錠する"}
+      {confirming
+        ? t(compact ? "dev.confirmShort" : "dev.confirmUnlock")
+        : t(compact ? "dev.unlockShort" : "dev.unlock")}
     </Pill>
   );
 }

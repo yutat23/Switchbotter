@@ -1,5 +1,6 @@
 import type { Status } from "../api";
-import { fmtNum, summarize, type Category, type DeviceItem } from "../devices";
+import { fmtNum, summarize, viewKey, type Category, type DeviceItem } from "../devices";
+import { useI18n } from "../i18n";
 import { Icon, type IconName } from "./Icon";
 
 interface Chip {
@@ -20,11 +21,13 @@ export function SummaryChips({
   statuses: Record<string, { data?: Status } | undefined>;
   onSelect: (cat: Category) => void;
 }) {
+  const { t } = useI18n();
   const withStatus = devices
     .map((d) => ({ d, s: statuses[d.deviceId]?.data }))
     .filter((x): x is { d: DeviceItem; s: Status } => !!x.s);
   const of = (k: DeviceItem["kind"] | DeviceItem["kind"][]) =>
     withStatus.filter(({ d }) => (Array.isArray(k) ? k.includes(d.kind) : d.kind === k));
+  const sum = (d: DeviceItem, s: Status) => summarize(d, s, t);
 
   const chips: Chip[] = [];
 
@@ -36,7 +39,7 @@ export function SummaryChips({
     chips.push({
       cat: "climate",
       icon: "thermo",
-      label: "温湿度",
+      label: t(viewKey("climate")),
       value:
         meters.length === 1
           ? `${fmtNum(min)}℃ · ${fmtNum(meters[0].s.humidity, 0)}%`
@@ -48,38 +51,50 @@ export function SummaryChips({
 
   const lights = of("light");
   if (lights.length) {
-    const on = lights.filter(({ d, s }) => summarize(d, s).on).length;
-    chips.push({ cat: "light", icon: "bulb", label: "照明", value: on ? `${on}台オン` : "すべてオフ" });
+    const on = lights.filter(({ d, s }) => sum(d, s).on).length;
+    chips.push({ cat: "light", icon: "bulb", label: t(viewKey("light")), value: on ? t("chip.nOn", { n: on }) : t("chip.allOff") });
   }
 
-  const plugs = of(["plug", "bot"]).filter(({ d, s }) => summarize(d, s).toggleable);
+  const plugs = of(["plug", "bot"]).filter(({ d, s }) => sum(d, s).toggleable);
   if (plugs.length) {
-    const on = plugs.filter(({ d, s }) => summarize(d, s).on);
-    const watt = on.reduce((sum, { s }) => sum + (typeof s.weight === "number" ? s.weight : 0), 0);
+    const on = plugs.filter(({ d, s }) => sum(d, s).on);
+    const watt = on.reduce((acc, { s }) => acc + (typeof s.weight === "number" ? s.weight : 0), 0);
     chips.push({
       cat: "switch",
       icon: "plug",
-      label: "スイッチ",
-      value: on.length ? `${on.length}台オン${watt ? ` · ${fmtNum(watt, 0)}W` : ""}` : "すべてオフ",
+      label: t("chip.switch"),
+      value: on.length ? `${t("chip.nOn", { n: on.length })}${watt ? ` · ${fmtNum(watt, 0)}W` : ""}` : t("chip.allOff"),
     });
   }
 
   const locks = of("lock");
   if (locks.length) {
     const open = locks.filter(({ s }) => s.lockState !== "locked").length;
-    chips.push({ cat: "lock", icon: "lock", label: "ロック", value: open ? `${open}台 解錠中` : "すべて施錠", warn: open > 0 });
+    chips.push({
+      cat: "lock",
+      icon: "lock",
+      label: t(viewKey("lock")),
+      value: open ? t("chip.nUnlocked", { n: open }) : t("chip.allLocked"),
+      warn: open > 0,
+    });
   }
 
   const curtains = of("curtain");
   if (curtains.length) {
-    const open = curtains.filter(({ d, s }) => summarize(d, s).on).length;
-    chips.push({ cat: "curtain", icon: "curtain", label: "カーテン", value: open ? `${open}台 開` : "すべて閉" });
+    const open = curtains.filter(({ d, s }) => sum(d, s).on).length;
+    chips.push({ cat: "curtain", icon: "curtain", label: t(viewKey("curtain")), value: open ? t("chip.nOpen", { n: open }) : t("chip.allClosed") });
   }
 
   const sensors = of("sensor");
   if (sensors.length) {
-    const alerts = sensors.filter(({ d, s }) => summarize(d, s).warn).length;
-    chips.push({ cat: "sensor", icon: "sensor", label: "センサー", value: alerts ? `${alerts}件 検知` : "異常なし", warn: alerts > 0 });
+    const alerts = sensors.filter(({ d, s }) => sum(d, s).warn).length;
+    chips.push({
+      cat: "sensor",
+      icon: "sensor",
+      label: t(viewKey("sensor")),
+      value: alerts ? t("chip.nAlerts", { n: alerts }) : t("chip.noAlerts"),
+      warn: alerts > 0,
+    });
   }
 
   if (!chips.length) return null;

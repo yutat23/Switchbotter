@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { listen } from "@tauri-apps/api/event";
 import {
   api,
-  errorMessage,
   inTauri,
   isMac,
   loadLocal,
@@ -17,13 +16,14 @@ import {
   remoteKindOf,
   toDeviceItem,
   toRemoteItem,
-  VIEW_LABEL,
+  viewKey,
   VIEWS,
   type Category,
   type DeviceItem,
   type RemoteItem,
   type View,
 } from "../devices";
+import { useI18n } from "../i18n";
 import { applyReorder, CACHE, loadPrefs, savePrefs, sortByOrder, toggleIn, type Prefs } from "../prefs";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { Spinner } from "./Controls";
@@ -54,6 +54,10 @@ const CATEGORY_ORDER: Category[] = [
 ];
 
 export function Home({ onLogout }: { onLogout: () => void }) {
+  const { t, err, lang } = useI18n();
+  // メモ化した関数から最新の翻訳を参照するため
+  const errRef = useRef(err);
+  errRef.current = err;
   const [list, setList] = useState<DeviceList | null>(null);
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [statuses, setStatuses] = useState<Record<string, StatusEntry>>({});
@@ -150,7 +154,8 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           const data = applyPending(id, await api.getStatus(id));
           setStatuses((s) => ({ ...s, [id]: { data, loading: false } }));
         } catch (e) {
-          setStatuses((s) => ({ ...s, [id]: { ...s[id], loading: false, error: errorMessage(e) } }));
+          // エラーは表示時に翻訳する（言語を切り替えても追従するように）
+          setStatuses((s) => ({ ...s, [id]: { ...s[id], loading: false, error: e } }));
         }
       }
     };
@@ -171,7 +176,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       await refreshStatus(ids);
       setLastUpdated(new Date());
     } catch (e) {
-      pushToast(errorMessage(e));
+      pushToast(errRef.current(e));
     } finally {
       setLoading(false);
     }
@@ -269,7 +274,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         afterCommand(id, patch, physical);
         return true;
       } catch (e) {
-        pushToast(errorMessage(e));
+        pushToast(errRef.current(e));
         return false;
       } finally {
         setBusy((b) => ({ ...b, [id]: false }));
@@ -282,9 +287,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     setBusy((b) => ({ ...b, [scene.sceneId]: true }));
     try {
       await api.executeScene(scene.sceneId);
-      pushToast(`「${scene.sceneName}」を実行しました`, "info");
+      pushToast(t("home.sceneDone", { name: scene.sceneName }), "info");
     } catch (e) {
-      pushToast(errorMessage(e));
+      pushToast(err(e));
     } finally {
       setBusy((b) => ({ ...b, [scene.sceneId]: false }));
     }
@@ -310,7 +315,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       await api.clearCredentials();
       onLogout();
     } catch (e) {
-      pushToast(errorMessage(e));
+      pushToast(err(e));
     }
   };
 
@@ -348,25 +353,25 @@ export function Home({ onLogout }: { onLogout: () => void }) {
 
   const menuItems = (id: string): MenuEntry[] => {
     const scene = sceneById.get(id);
-    if (scene) return [{ label: "実行", icon: "play", onSelect: () => runScene(scene) }];
+    if (scene) return [{ label: t("menu.run"), icon: "play", onSelect: () => runScene(scene) }];
     const device = deviceById.get(id);
     const fav = favorites.has(id);
     const items: MenuEntry[] = [
       {
-        label: fav ? "お気に入りから外す" : "お気に入りに追加",
+        label: fav ? t("menu.removeFav") : t("menu.addFav"),
         icon: "star",
         onSelect: () => updatePrefs((p) => ({ ...p, favorites: toggleIn(p.favorites, id) })),
       },
     ];
     if (device && hasStatus(device)) {
-      items.push({ label: "状態を更新", icon: "refresh", onSelect: () => refreshStatus([id]) });
+      items.push({ label: t("menu.refresh"), icon: "refresh", onSelect: () => refreshStatus([id]) });
     }
     items.push("separator", {
-      label: "非表示にする",
+      label: t("menu.hide"),
       icon: "hide",
       onSelect: () => {
         updatePrefs((p) => ({ ...p, hidden: [...p.hidden, id], favorites: p.favorites.filter((x) => x !== id) }));
-        pushToast("非表示にしました。設定から再表示できます。", "info");
+        pushToast(t("home.hiddenToast"), "info");
       },
     });
     return items;
@@ -457,13 +462,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   if (!list && loading) {
     content = <SkeletonGrid />;
   } else if (view === "scene") {
-    content = visibleScenes.length ? sceneGrid : <Empty icon="sparkles" text="シーンがありません。SwitchBot アプリでシーンを作成すると表示されます。" />;
+    content = visibleScenes.length ? sceneGrid : <Empty icon="sparkles" text={t("home.noScenes")} />;
   } else if (view === "favorite") {
-    content = favoriteIds.length ? (
-      grid(favoriteIds)
-    ) : (
-      <Empty icon="star" text="お気に入りはまだありません。デバイスを右クリックして「お気に入りに追加」を選ぶと、こことトレイのクイックパネルに表示されます。" />
-    );
+    content = favoriteIds.length ? grid(favoriteIds) : <Empty icon="star" text={t("home.noFavorites")} />;
   } else if (view === "all") {
     const sections = CATEGORY_ORDER.map((cat) => ({ cat, ids: idsOf(cat) })).filter((s) => s.ids.length);
     content = (
@@ -472,9 +473,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         {!hintDismissed && sections.length > 0 && (
           <div className="hint">
             <Icon name="drag" size={16} />
-            <span>
-              タイルはドラッグで並べ替えられます。右クリックで<b>お気に入り</b>に追加すると、トレイアイコンのクイックパネルから操作できます。
-            </span>
+            <span>{t("home.hint")}</span>
             <button
               className="hint-close"
               onClick={() => {
@@ -482,34 +481,34 @@ export function Home({ onLogout }: { onLogout: () => void }) {
                 saveLocal("hintDismissed", true);
               }}
             >
-              OK
+              {t("common.ok")}
             </button>
           </div>
         )}
         {favoriteIds.length > 0 && (
           <section className="section">
-            <h3>お気に入り</h3>
+            <h3>{t("view.favorite")}</h3>
             {grid(favoriteIds)}
           </section>
         )}
         {visibleScenes.length > 0 && (
           <section className="section">
-            <h3>シーン</h3>
+            <h3>{t("view.scene")}</h3>
             {sceneGrid}
           </section>
         )}
         {sections.map((s) => (
           <section className="section" key={s.cat}>
-            <h3>{VIEW_LABEL[s.cat]}</h3>
+            <h3>{t(viewKey(s.cat))}</h3>
             {grid(s.ids)}
           </section>
         ))}
-        {!sections.length && !visibleScenes.length && <Empty icon="search" text={q ? "一致するデバイスがありません" : "デバイスがありません"} />}
+        {!sections.length && !visibleScenes.length && <Empty icon="search" text={q ? t("home.noMatch") : t("home.noDevices")} />}
       </>
     );
   } else {
     const ids = idsOf(view);
-    content = ids.length ? grid(ids) : <Empty icon={VIEWS.find((v) => v.id === view)?.icon ?? "grid"} text="このカテゴリのデバイスはありません" />;
+    content = ids.length ? grid(ids) : <Empty icon={VIEWS.find((v) => v.id === view)?.icon ?? "grid"} text={t("home.emptyCategory")} />;
   }
 
   const hiddenItems = prefs.hidden
@@ -532,7 +531,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
               onClick={() => changeView(v.id)}
             >
               <Icon name={v.icon} size={16} />
-              <span className="nav-label">{v.label}</span>
+              <span className="nav-label">{t(viewKey(v.id))}</span>
               <span className="nav-count">{counts[v.id] ?? 0}</span>
             </button>
           ))}
@@ -540,7 +539,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         <div className="sidebar-footer">
           <button className="nav-item" onClick={() => setSettingsOpen(true)}>
             <Icon name="gear" size={16} />
-            <span className="nav-label">設定</span>
+            <span className="nav-label">{t("set.title")}</span>
           </button>
         </div>
       </aside>
@@ -548,23 +547,25 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       <main className="main">
         <header className="toolbar" data-tauri-drag-region>
           <div className="toolbar-title" data-tauri-drag-region>
-            <h2 data-tauri-drag-region>{VIEW_LABEL[view]}</h2>
+            <h2 data-tauri-drag-region>{t(viewKey(view))}</h2>
             <span className="muted" data-tauri-drag-region>
-              {lastUpdated ? `最終更新 ${lastUpdated.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}` : ""}
+              {lastUpdated
+                ? t("home.lastUpdated", { time: lastUpdated.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })
+                : ""}
             </span>
           </div>
           <div className="search">
             <Icon name="search" size={14} />
-            <input ref={searchRef} placeholder="検索" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={searchRef} placeholder={t("home.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
             {query && (
-              <button className="search-clear" onClick={() => setQuery("")} aria-label="検索をクリア">
+              <button className="search-clear" onClick={() => setQuery("")} aria-label={t("home.clearSearch")}>
                 ×
               </button>
             )}
           </div>
           <button
             className="toolbar-btn"
-            title={`すべて更新（${isMac ? "⌘R" : "Ctrl+R"}）`}
+            title={t("home.refreshAll", { key: isMac ? "⌘R" : "Ctrl+R" })}
             disabled={loading}
             onClick={loadAll}
           >
@@ -593,7 +594,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         onUnhide={(id) => updatePrefs((p) => ({ ...p, hidden: p.hidden.filter((x) => x !== id) }))}
         onResetOrder={() => {
           updatePrefs((p) => ({ ...p, order: [] }));
-          pushToast("並び順をリセットしました", "info");
+          pushToast(t("home.orderReset"), "info");
         }}
         onLogout={logout}
         onClose={() => setSettingsOpen(false)}

@@ -4,6 +4,7 @@ import { api, inTauri } from "./api";
 import { Home } from "./components/Home";
 import { Onboarding } from "./components/Onboarding";
 import { TrayPanel } from "./components/TrayPanel";
+import { I18nProvider } from "./i18n";
 
 type Phase = "loading" | "onboarding" | "ready";
 
@@ -11,7 +12,7 @@ type Phase = "loading" | "onboarding" | "ready";
 export const IS_PANEL = inTauri ? getCurrentWindow().label === "tray" : location.hash === "#tray";
 
 export default function App() {
-  return IS_PANEL ? <TrayPanel /> : <MainWindow />;
+  return <I18nProvider>{IS_PANEL ? <TrayPanel /> : <MainWindow />}</I18nProvider>;
 }
 
 function MainWindow() {

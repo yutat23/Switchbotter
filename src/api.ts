@@ -60,6 +60,7 @@ export const api = {
   hideTrayPanel: () => invoke<void>("hide_tray_panel"),
   getAutostart: () => invoke<boolean>("get_autostart"),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
+  setTrayLabels: (open: string, quit: string) => invoke<void>("set_tray_labels", { open, quit }),
 };
 
 /** クイックパネルで操作したことをメインウィンドウに伝えるイベント */
@@ -67,12 +68,6 @@ export interface DeviceCommandEvent {
   id: string;
   patch?: Status;
   physical: boolean;
-}
-
-export function errorMessage(e: unknown): string {
-  if (typeof e === "string") return e;
-  if (e instanceof Error) return e.message;
-  return String(e);
 }
 
 // ---------- localStorage（失敗しても動くように） ----------

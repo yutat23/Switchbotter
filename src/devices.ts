@@ -1,5 +1,6 @@
 import type { Device, IrRemote, Status } from "./api";
 import type { IconName } from "./components/Icon";
+import type { MessageKey, TFn } from "./i18n";
 
 /** UI 上の振る舞いを決めるデバイス種別 */
 export type Kind =
@@ -98,25 +99,23 @@ export const KIND_ICON: Record<Kind, IconName> = {
   other: "hub",
 };
 
-export const VIEWS: { id: View; label: string; icon: IconName }[] = [
-  { id: "all", label: "すべて", icon: "grid" },
-  { id: "favorite", label: "お気に入り", icon: "star" },
-  { id: "scene", label: "シーン", icon: "sparkles" },
-  { id: "light", label: "照明", icon: "bulb" },
-  { id: "switch", label: "スイッチ・プラグ", icon: "plug" },
-  { id: "curtain", label: "カーテン", icon: "curtain" },
-  { id: "lock", label: "ロック", icon: "lock" },
-  { id: "climate", label: "温湿度", icon: "thermo" },
-  { id: "sensor", label: "センサー", icon: "sensor" },
-  { id: "appliance", label: "家電", icon: "fan" },
-  { id: "remote", label: "赤外線リモコン", icon: "remote" },
-  { id: "hub", label: "ハブ・その他", icon: "hub" },
+export const VIEWS: { id: View; icon: IconName }[] = [
+  { id: "all", icon: "grid" },
+  { id: "favorite", icon: "star" },
+  { id: "scene", icon: "sparkles" },
+  { id: "light", icon: "bulb" },
+  { id: "switch", icon: "plug" },
+  { id: "curtain", icon: "curtain" },
+  { id: "lock", icon: "lock" },
+  { id: "climate", icon: "thermo" },
+  { id: "sensor", icon: "sensor" },
+  { id: "appliance", icon: "fan" },
+  { id: "remote", icon: "remote" },
+  { id: "hub", icon: "hub" },
 ];
 
-export const VIEW_LABEL = Object.fromEntries(VIEWS.map((v) => [v.id, v.label])) as Record<
-  View,
-  string
->;
+/** ビュー（カテゴリ）の表示名の辞書キー */
+export const viewKey = (v: View) => `view.${v}` as MessageKey;
 
 // ---------- 状態の要約（タイル・サマリー・クイックパネルで共通） ----------
 
@@ -141,13 +140,13 @@ export interface Summary {
   warn?: boolean;
 }
 
-export function summarize(d: DeviceItem, s: Status): Summary {
-  const onOff = (on: boolean, extra = "") => (on ? "オン" : "オフ") + extra;
+export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
+  const onOff = (on: boolean, extra = "") => t(on ? "st.on" : "st.off") + extra;
   switch (d.kind) {
     case "bot": {
       const on = isPowerOn(s);
       const sw = s.deviceMode === "switchMode";
-      return { on, sub: sw ? onOff(on) : "押すモード", toggleable: sw };
+      return { on, sub: sw ? onOff(on) : t("st.pressMode"), toggleable: sw };
     }
     case "plug": {
       const on = isPowerOn(s);
@@ -162,7 +161,7 @@ export function summarize(d: DeviceItem, s: Status): Summary {
     case "humidifier":
     case "fan": {
       const on = isPowerOn(s);
-      const h = typeof s.humidity === "number" ? ` · 湿度 ${s.humidity}%` : "";
+      const h = typeof s.humidity === "number" ? ` · ${t("st.humidity", { n: s.humidity })}` : "";
       return { on, sub: onOff(on, h), toggleable: true };
     }
     case "curtain": {
@@ -170,7 +169,7 @@ export function summarize(d: DeviceItem, s: Status): Summary {
         const pos = s.slidePosition;
         return {
           on: typeof pos === "number" && pos !== 0 && pos !== 100,
-          sub: typeof pos === "number" ? `角度 ${pos}` : "",
+          sub: typeof pos === "number" ? t("st.angle", { n: pos }) : "",
           toggleable: false,
         };
       }
@@ -180,25 +179,25 @@ export function summarize(d: DeviceItem, s: Status): Summary {
         pos === undefined
           ? ""
           : s.moving
-            ? "動作中…"
+            ? t("st.moving")
             : pos <= 5
-              ? "開いています"
+              ? t("st.open")
               : pos >= 95
-                ? "閉じています"
-                : `${100 - pos}% 開`;
+                ? t("st.closed")
+                : t("st.percentOpen", { n: 100 - pos });
       return { on: pos !== undefined && pos < 95, sub, toggleable: false };
     }
     case "lock": {
       const locked = s.lockState === "locked";
       const state =
         s.lockState === "locked"
-          ? "施錠中"
+          ? t("st.locked")
           : s.lockState === "unlocked"
-            ? "解錠中"
+            ? t("st.unlocked")
             : s.lockState === "jammed"
-              ? "エラー（詰まり）"
+              ? t("st.jammed")
               : "";
-      const door = s.doorState === "opened" || s.doorState === "open" ? " · ドア開" : "";
+      const door = s.doorState === "opened" || s.doorState === "open" ? ` · ${t("st.doorOpen")}` : "";
       return { on: locked, sub: state + door, toggleable: false, warn: !!s.lockState && !locked };
     }
     case "meter": {
@@ -210,23 +209,30 @@ export function summarize(d: DeviceItem, s: Status): Summary {
       };
     }
     case "sensor": {
-      const t = d.deviceType;
+      const type = d.deviceType;
       let on = false;
       let sub = "";
-      if (t.includes("Contact")) {
+      if (type.includes("Contact")) {
         on = s.openState === "open" || s.openState === "timeOutNotClose";
-        sub = s.openState === "open" ? "開" : s.openState === "timeOutNotClose" ? "開いたまま" : s.openState ? "閉" : "";
-      } else if (t.includes("Water")) {
+        sub =
+          s.openState === "open"
+            ? t("st.contactOpen")
+            : s.openState === "timeOutNotClose"
+              ? t("st.contactOpenLong")
+              : s.openState
+                ? t("st.contactClosed")
+                : "";
+      } else if (type.includes("Water")) {
         on = s.status === 1;
-        sub = s.status === 1 ? "漏水を検知" : "正常";
+        sub = s.status === 1 ? t("st.leak") : t("st.normal");
       } else {
         on = !!s.moveDetected;
-        sub = s.moveDetected ? "動きあり" : "動きなし";
+        sub = s.moveDetected ? t("st.motion") : t("st.noMotion");
       }
       if (s.brightness === "bright" || s.brightness === "dim") {
-        sub = `${sub} · ${s.brightness === "bright" ? "明るい" : "暗い"}`;
+        sub = `${sub} · ${t(s.brightness === "bright" ? "st.bright" : "st.dim")}`;
       }
-      return { on, sub, toggleable: false, warn: on && !t.includes("Motion") };
+      return { on, sub, toggleable: false, warn: on && !type.includes("Motion") };
     }
     case "vacuum": {
       const ws = typeof s.workingStatus === "string" ? s.workingStatus : "";
@@ -267,12 +273,19 @@ export interface AcState {
 
 export const DEFAULT_AC: AcState = { on: false, temp: 26, mode: 2, fan: 1 };
 
-export const AC_MODES = [
-  { value: 1, label: "自動" },
-  { value: 2, label: "冷房" },
-  { value: 3, label: "除湿" },
-  { value: 4, label: "送風" },
-  { value: 5, label: "暖房" },
+export const AC_MODES: { value: number; key: MessageKey }[] = [
+  { value: 1, key: "ac.auto" },
+  { value: 2, key: "ac.cool" },
+  { value: 3, key: "ac.dry" },
+  { value: 4, key: "ac.fan" },
+  { value: 5, key: "ac.heat" },
+];
+
+export const AC_FANS: { value: number; key: MessageKey }[] = [
+  { value: 1, key: "fan.auto" },
+  { value: 2, key: "fan.low" },
+  { value: 3, key: "fan.mid" },
+  { value: 4, key: "fan.high" },
 ];
 
 export const acParam = (ac: AcState) => `${ac.temp},${ac.mode},${ac.fan},${ac.on ? "on" : "off"}`;

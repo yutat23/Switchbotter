@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, errorMessage, isMac } from "../api";
+import { api, isMac } from "../api";
+import { LANGS, useI18n, type LangSetting } from "../i18n";
 import { Segmented, Toggle } from "./Controls";
 import { Icon } from "./Icon";
 
@@ -15,13 +16,7 @@ interface Props {
   onClose: () => void;
 }
 
-const INTERVALS = [
-  { value: 0, label: "オフ" },
-  { value: 1, label: "1分" },
-  { value: 5, label: "5分" },
-  { value: 15, label: "15分" },
-  { value: 30, label: "30分" },
-];
+const INTERVALS = [0, 1, 5, 15, 30];
 
 /** macOS のシート風の設定ダイアログ */
 export function Settings({
@@ -35,6 +30,7 @@ export function Settings({
   onLogout,
   onClose,
 }: Props) {
+  const { t, err, lang, setting, setSetting } = useI18n();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [autostartError, setAutostartError] = useState("");
@@ -52,6 +48,8 @@ export function Settings({
 
   if (!open) return null;
   const perDay = interval ? Math.round((1440 / interval) * statusDeviceCount) : 0;
+  const tray = t(isMac ? "common.trayMac" : "common.trayWin");
+  const mod = isMac ? "⌘" : "Ctrl+";
 
   const changeAutostart = async (v: boolean) => {
     setAutostartError("");
@@ -59,57 +57,71 @@ export function Settings({
       await api.setAutostart(v);
       setAutostart(v);
     } catch (e) {
-      setAutostartError(errorMessage(e));
+      setAutostartError(err(e));
     }
   };
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label="設定" onClick={(e) => e.stopPropagation()}>
-        <h2>設定</h2>
+      <div className="sheet" role="dialog" aria-label={t("set.title")} onClick={(e) => e.stopPropagation()}>
+        <h2>{t("set.title")}</h2>
 
         <section className="group">
           <div className="group-row">
             <div>
-              <div className="row-title">ステータスの自動更新</div>
-              <div className="row-sub">
-                {interval
-                  ? `1日あたり約 ${perDay.toLocaleString()} 回の API 呼び出し（上限 10,000 回）`
-                  : "手動で更新したときだけ取得します"}
-              </div>
+              <div className="row-title">{t("set.language")}</div>
+              <div className="row-sub">{t("set.languageSub")}</div>
             </div>
-            <Segmented options={INTERVALS} value={interval} onChange={onIntervalChange} />
+            <select className="select" value={setting} onChange={(e) => setSetting(e.target.value as LangSetting)}>
+              <option value="system">{t("set.langSystem")}</option>
+              {LANGS.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
           </div>
-          {perDay > 8000 && (
-            <div className="group-row warn">更新間隔が短すぎると API の上限に達する可能性があります。</div>
-          )}
         </section>
 
         <section className="group">
           <div className="group-row">
             <div>
-              <div className="row-title">ログイン時に起動</div>
+              <div className="row-title">{t("set.refresh")}</div>
               <div className="row-sub">
-                {isMac ? "メニューバー" : "タスクトレイ"}に常駐した状態で起動します
+                {interval ? t("set.refreshCalls", { n: perDay.toLocaleString(lang) }) : t("set.refreshManual")}
+              </div>
+            </div>
+            <Segmented
+              options={INTERVALS.map((v) => ({ value: v, label: v ? t("set.min", { n: v }) : t("set.off") }))}
+              value={interval}
+              onChange={onIntervalChange}
+            />
+          </div>
+          {perDay > 8000 && <div className="group-row warn">{t("set.refreshWarn")}</div>}
+        </section>
+
+        <section className="group">
+          <div className="group-row">
+            <div>
+              <div className="row-title">{t("set.autostart")}</div>
+              <div className="row-sub">
+                {t("set.autostartSub", { tray })}
                 {autostartError && <span className="err-text"> — {autostartError}</span>}
               </div>
             </div>
-            <Toggle checked={!!autostart} disabled={autostart === null} onChange={changeAutostart} label="ログイン時に起動" />
+            <Toggle checked={!!autostart} disabled={autostart === null} onChange={changeAutostart} label={t("set.autostart")} />
           </div>
           <div className="group-row">
             <div>
-              <div className="row-title">ウィンドウの表示切り替え</div>
-              <div className="row-sub">どのアプリを使っていても呼び出せます</div>
+              <div className="row-title">{t("set.shortcut")}</div>
+              <div className="row-sub">{t("set.shortcutSub")}</div>
             </div>
             <kbd>{isMac ? "⌘ ⌥ S" : "Ctrl + Alt + S"}</kbd>
           </div>
           <div className="group-row">
             <div>
-              <div className="row-title">クイックパネル</div>
-              <div className="row-sub">
-                {isMac ? "メニューバー" : "タスクトレイ"}のアイコンをクリックすると、お気に入りとシーンをすぐ操作できます。
-                ウィンドウを閉じても常駐し、終了はアイコンの右クリックメニューから行います。
-              </div>
+              <div className="row-title">{t("set.panel")}</div>
+              <div className="row-sub">{t("set.panelSub", { tray })}</div>
             </div>
           </div>
         </section>
@@ -117,24 +129,22 @@ export function Settings({
         <section className="group">
           <div className="group-row">
             <div>
-              <div className="row-title">タイルの並び順</div>
-              <div className="row-sub">ドラッグで変更した並び順を初期状態に戻します</div>
+              <div className="row-title">{t("set.order")}</div>
+              <div className="row-sub">{t("set.orderSub")}</div>
             </div>
             <button className="pill" onClick={onResetOrder}>
-              リセット
+              {t("set.reset")}
             </button>
           </div>
           <div className="group-row column">
             <div>
-              <div className="row-title">非表示のデバイス</div>
-              <div className="row-sub">
-                {hiddenItems.length ? "再表示するデバイスを選んでください" : "なし（デバイスを右クリックすると非表示にできます）"}
-              </div>
+              <div className="row-title">{t("set.hidden")}</div>
+              <div className="row-sub">{hiddenItems.length ? t("set.hiddenSub") : t("set.hiddenNone")}</div>
             </div>
             {hiddenItems.length > 0 && (
               <div className="hidden-list">
                 {hiddenItems.map((h) => (
-                  <button key={h.id} className="pill" onClick={() => onUnhide(h.id)} title="再表示">
+                  <button key={h.id} className="pill" onClick={() => onUnhide(h.id)} title={t("set.unhide")}>
                     <Icon name="eye" size={13} />
                     {h.name}
                   </button>
@@ -147,24 +157,24 @@ export function Settings({
         <section className="group">
           <div className="group-row">
             <div>
-              <div className="row-title">SwitchBot との連携</div>
-              <div className="row-sub">保存されているトークンとシークレットを削除します</div>
+              <div className="row-title">{t("set.account")}</div>
+              <div className="row-sub">{t("set.accountSub")}</div>
             </div>
             <button
               className={`pill ${confirmLogout ? "danger" : ""}`}
               onClick={() => (confirmLogout ? onLogout() : setConfirmLogout(true))}
             >
               <Icon name="logout" size={14} />
-              {confirmLogout ? "本当に解除する" : "連携を解除"}
+              {confirmLogout ? t("set.logoutConfirm") : t("set.logout")}
             </button>
           </div>
         </section>
 
         <div className="sheet-footer">
           <span className="muted">
-            Switchbotter 0.2.0 · {isMac ? "⌘R 更新 · ⌘F 検索 · ⌘, 設定" : "Ctrl+R 更新 · Ctrl+F 検索 · Ctrl+, 設定"}
+            Switchbotter 0.3.0 · {t("set.keys", { r: `${mod}R`, f: `${mod}F`, s: `${mod},` })}
           </span>
-          <button className="primary-btn compact" onClick={onClose}>完了</button>
+          <button className="primary-btn compact" onClick={onClose}>{t("set.done")}</button>
         </div>
       </div>
     </div>
