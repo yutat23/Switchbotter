@@ -61,6 +61,14 @@ npm run tauri build   # インストーラーを作成（src-tauri/target/releas
 
 `npm run dev` で起動した Vite の画面（http://localhost:1420）をブラウザで開くと、**デモデータ**（`src/mock.ts`）で UI を確認できます。
 
+### スクリーンショットの更新
+
+```bash
+npm run screenshots   # Windows 専用（PowerShell 7 と Edge または Chrome が必要）
+```
+
+`scripts/screenshots.ps1` がビルドし、`vite preview` で配信して、デモ画面を英語と日本語でヘッドレスブラウザで撮影します。ウィンドウ枠を合成して `docs/screenshots/` に保存します。
+
 ## トークンとシークレットの取得方法
 
 1. スマホの SwitchBot アプリで「プロフィール」→「設定」を開く

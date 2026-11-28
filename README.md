@@ -61,6 +61,14 @@ npm run tauri build   # build installers (src-tauri/target/release/bundle/)
 
 Opening the Vite dev server (http://localhost:1420, started by `npm run dev`) in a regular browser shows the UI with **demo data** (`src/mock.ts`).
 
+### Updating screenshots
+
+```bash
+npm run screenshots   # Windows only (PowerShell 7 + Edge or Chrome)
+```
+
+`scripts/screenshots.ps1` builds the app, serves it with `vite preview`, captures the demo UI in English and Japanese with a headless browser, adds the window frame and writes the images to `docs/screenshots/`.
+
 ## Getting your token and secret
 
 1. In the SwitchBot app on your phone, open Profile → Preferences
