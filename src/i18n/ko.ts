@@ -8,7 +8,15 @@ const ko: Dict = {
 
   "wc.close": "닫기",
   "wc.minimize": "최소화",
-  "wc.maximize": "확대/축소",
+  "wc.maximize": "최대화",
+  "wc.restore": "이전 크기로 복원",
+  "wc.style.mac": "macOS",
+  "wc.style.graphite": "그래파이트",
+  "wc.style.windows": "Windows",
+  "wc.style.gnome": "GNOME",
+  "wc.style.original": "오리지널",
+  "set.wc": "창 버튼",
+  "set.wcSub": "닫기·최소화·최대화 버튼 디자인",
 
   "onb.title": "Switchbotter에 오신 것을 환영합니다",
   "onb.lead": "SwitchBot 계정을 연결하면 PC에서 기기를 제어할 수 있습니다.",

@@ -8,7 +8,15 @@ const en: Dict = {
 
   "wc.close": "Close",
   "wc.minimize": "Minimize",
-  "wc.maximize": "Zoom",
+  "wc.maximize": "Maximize",
+  "wc.restore": "Restore Down",
+  "wc.style.mac": "macOS",
+  "wc.style.graphite": "Graphite",
+  "wc.style.windows": "Windows",
+  "wc.style.gnome": "GNOME",
+  "wc.style.original": "Original",
+  "set.wc": "Window buttons",
+  "set.wcSub": "Style of the close, minimize and maximize buttons",
 
   "onb.title": "Welcome to Switchbotter",
   "onb.lead": "Connect your SwitchBot account to control your devices from your computer.",

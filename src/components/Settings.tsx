@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, isMac } from "../api";
 import { LANGS, useI18n, type LangSetting } from "../i18n";
+import { setWcStyle, useWcStyle, WC_STYLES } from "../windowControls";
 import { Segmented, Toggle } from "./Controls";
 import { Icon } from "./Icon";
+import { ControlsView } from "./WindowControls";
 
 interface Props {
   open: boolean;
@@ -31,6 +33,7 @@ export function Settings({
   onClose,
 }: Props) {
   const { t, err, lang, setting, setSetting } = useI18n();
+  const wcStyle = useWcStyle();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [autostartError, setAutostartError] = useState("");
@@ -81,6 +84,31 @@ export function Settings({
               ))}
             </select>
           </div>
+          {/* macOS ではネイティブのボタンを使うため、選択肢は Windows / Linux のみ */}
+          {!isMac && (
+            <div className="group-row column">
+              <div>
+                <div className="row-title">{t("set.wc")}</div>
+                <div className="row-sub">{t("set.wcSub")}</div>
+              </div>
+              <div className="wc-picker" role="radiogroup">
+                {WC_STYLES.map((s) => (
+                  <button
+                    key={s.id}
+                    role="radio"
+                    aria-checked={wcStyle === s.id}
+                    className={`wc-option${wcStyle === s.id ? " active" : ""}`}
+                    onClick={() => setWcStyle(s.id)}
+                  >
+                    <div className={`wc-preview side-${s.side}`}>
+                      <ControlsView style={s.id} preview />
+                    </div>
+                    <span>{t(`wc.style.${s.id}`)}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         <section className="group">

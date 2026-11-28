@@ -1,0 +1,328 @@
+/* ============================================================
+   ウィンドウボタン（閉じる・最小化・最大化）の各スタイル
+   ============================================================ */
+
+.wc {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.wcb {
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+}
+
+.wcb svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- macOS / グラファイト（左） ---------- */
+
+.wc-mac,
+.wc-graphite {
+  height: 52px;
+  gap: 8px;
+  padding-left: 18px;
+  --wc-inactive: #dcdcdc;
+}
+
+.wc-mac .wcb,
+.wc-graphite .wcb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 0.5px solid rgba(0, 0, 0, 0.12);
+}
+
+.wc-mac .wcb svg,
+.wc-graphite .wcb svg {
+  width: 8px;
+  height: 8px;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 1.4;
+  opacity: 0;
+}
+
+.wc-mac .wcb-max svg,
+.wc-graphite .wcb-max svg {
+  fill: rgba(0, 0, 0, 0.55);
+  stroke: none;
+}
+
+.wc-mac:hover .wcb svg,
+.wc-graphite:hover .wcb svg {
+  opacity: 1;
+}
+
+.wc-mac .wcb-close { background: #ff5f57; }
+.wc-mac .wcb-min { background: #febc2e; }
+.wc-mac .wcb-max { background: #28c840; }
+
+.wc-graphite .wcb { background: #a3a3a8; }
+
+.wc-mac.inactive:not(:hover) .wcb,
+.wc-graphite.inactive:not(:hover) .wcb {
+  background: var(--wc-inactive);
+}
+
+.wc-mac .wcb:active,
+.wc-graphite .wcb:active {
+  filter: brightness(0.85);
+}
+
+@media (prefers-color-scheme: dark) {
+  .wc-mac,
+  .wc-graphite {
+    --wc-inactive: #4a4a4d;
+  }
+  .wc-graphite .wcb {
+    background: #77777c;
+  }
+}
+
+/* ---------- Windows 11（右上に密着） ---------- */
+
+.wc-windows {
+  align-self: flex-start;
+  height: 32px;
+}
+
+.toolbar .wc-windows {
+  margin-right: -16px;
+}
+
+.wc-windows .wcb {
+  width: 46px;
+  height: 32px;
+  background: transparent;
+  color: var(--text);
+  transition: background 0.1s;
+}
+
+.wc-windows .wcb svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1;
+  stroke-linecap: square;
+  shape-rendering: crispEdges;
+}
+
+.wc-windows .wcb-close svg {
+  shape-rendering: geometricPrecision;
+}
+
+.wc-windows .wcb:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.wc-windows .wcb:active {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.wc-windows .wcb-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.wc-windows .wcb-close:active {
+  background: #c83f31;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.wc-windows.inactive .wcb:not(:hover) {
+  color: var(--text-3);
+}
+
+@media (prefers-color-scheme: dark) {
+  .wc-windows .wcb:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .wc-windows .wcb:active {
+    background: rgba(255, 255, 255, 0.05);
+  }
+}
+
+/* ---------- GNOME（Adwaita） ---------- */
+
+.wc-gnome {
+  gap: 12px;
+  margin-left: 4px;
+}
+
+.wc-gnome .wcb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--text);
+  transition: background 0.1s;
+}
+
+.wc-gnome .wcb svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.6;
+}
+
+.wc-gnome .wcb:hover {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.wc-gnome .wcb:active {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.wc-gnome.inactive .wcb:not(:hover) {
+  background: transparent;
+  color: var(--text-2);
+}
+
+@media (prefers-color-scheme: dark) {
+  .wc-gnome .wcb {
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .wc-gnome .wcb:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+  .wc-gnome .wcb:active {
+    background: rgba(255, 255, 255, 0.22);
+  }
+}
+
+/* ---------- オリジナル（カプセル） ---------- */
+
+.wc-original {
+  gap: 2px;
+  padding: 2px;
+  margin-left: 4px;
+  border-radius: 15px;
+  background: var(--control-bg);
+  transition: opacity 0.2s;
+}
+
+.wc-original .wcb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-2);
+  transition: background 0.15s, color 0.15s, transform 0.1s;
+}
+
+.wc-original .wcb svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.6;
+}
+
+.wc-original .wcb:hover {
+  background: var(--tile-on-bg);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.wc-original .wcb-close:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+.wc-original .wcb:active {
+  transform: scale(0.9);
+}
+
+.wc-original.inactive:not(:hover) {
+  opacity: 0.55;
+}
+
+/* ---------- 配置 ---------- */
+
+.onboarding-drag {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.onboarding-drag .wc-gnome,
+.onboarding-drag .wc-original {
+  align-self: center;
+  margin-right: 14px;
+}
+
+/* ---------- 設定画面のスタイル選択 ---------- */
+
+.wc-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.wc-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 12px;
+  text-align: center;
+}
+
+.wc-option:hover {
+  background: var(--control-bg);
+}
+
+.wc-option.active {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.wc-preview {
+  position: relative;
+  display: flex;
+  height: 40px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--content-bg);
+  border: 1px solid var(--separator);
+}
+
+.wc-preview.side-left {
+  justify-content: flex-start;
+}
+
+.wc-preview.side-right {
+  justify-content: flex-end;
+}
+
+.wc-preview .wc {
+  pointer-events: none;
+}
+
+.wc-preview .wc-mac,
+.wc-preview .wc-graphite {
+  height: auto;
+  padding-left: 12px;
+}
+
+.wc-preview .wc-windows .wcb {
+  width: 34px;
+  height: 26px;
+}
+
+.wc-preview .wc-gnome,
+.wc-preview .wc-original {
+  margin-right: 8px;
+  transform: scale(0.85);
+  transform-origin: right center;
+}
+
+.wc-preview .wc-gnome {
+  gap: 8px;
+}

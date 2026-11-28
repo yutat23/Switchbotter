@@ -4,6 +4,7 @@ import App, { IS_PANEL } from "./App";
 import { api, isMac } from "./api";
 import "./styles.css";
 import "./panel.css";
+import "./wc.css";
 
 const root = document.documentElement;
 root.classList.toggle("mac", isMac);

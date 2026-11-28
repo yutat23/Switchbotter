@@ -66,7 +66,8 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // デモモード（ブラウザ）では #settings で設定を開いた状態にできる（UI 確認用）
+  const [settingsOpen, setSettingsOpen] = useState(() => !inTauri && location.hash === "#settings");
   const [intervalMin, setIntervalMin] = useState<number>(() => loadLocal("refreshMinutes", 5));
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -522,7 +523,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   return (
     <div className="app">
       <aside className="sidebar">
-        <WindowControls />
+        <WindowControls placement="left" />
         <nav className="nav">
           {VIEWS.filter((v) => v.id === "all" || v.id === "favorite" || counts[v.id]).map((v) => (
             <button
@@ -571,6 +572,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           >
             {loading ? <Spinner /> : <Icon name="refresh" size={16} />}
           </button>
+          <WindowControls placement="right" />
         </header>
         <div className="content">{content}</div>
       </main>

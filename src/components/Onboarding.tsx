@@ -31,7 +31,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   return (
     <div className="onboarding">
       <div className="onboarding-drag" data-tauri-drag-region>
-        <WindowControls />
+        <WindowControls placement="left" />
+        <WindowControls placement="right" />
       </div>
       <form className="onboarding-card" onSubmit={submit}>
         <img src="/app-icon.svg" alt="" className="app-icon" width={72} height={72} />

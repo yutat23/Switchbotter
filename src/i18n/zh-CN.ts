@@ -8,7 +8,15 @@ const zhCN: Dict = {
 
   "wc.close": "关闭",
   "wc.minimize": "最小化",
-  "wc.maximize": "缩放",
+  "wc.maximize": "最大化",
+  "wc.restore": "向下还原",
+  "wc.style.mac": "macOS",
+  "wc.style.graphite": "石墨",
+  "wc.style.windows": "Windows",
+  "wc.style.gnome": "GNOME",
+  "wc.style.original": "原创",
+  "set.wc": "窗口按钮",
+  "set.wcSub": "关闭、最小化、最大化按钮的样式",
 
   "onb.title": "欢迎使用 Switchbotter",
   "onb.lead": "关联您的 SwitchBot 账号，即可在电脑上控制设备。",
