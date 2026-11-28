@@ -1,23 +1,27 @@
-// ブラウザ（Tauri 外）で開いたときに使うデモ用データ。UI 開発・確認用。
+// ブラウザ（Tauri 外）で開いたときに使うデモ用データ。UI 開発・確認とスクリーンショット用。
+// デバイス名はブラウザの言語が日本語なら日本語、それ以外は英語にする。
+
+const ja = navigator.language.toLowerCase().startsWith("ja");
+const name = (jaName: string, enName: string) => (ja ? jaName : enName);
 
 const devices = {
   deviceList: [
-    { deviceId: "L1", deviceName: "リビング照明", deviceType: "Ceiling Light", enableCloudService: true },
-    { deviceId: "L2", deviceName: "テープライト", deviceType: "Strip Light", enableCloudService: true },
-    { deviceId: "P1", deviceName: "電気ケトル", deviceType: "Plug Mini (JP)", enableCloudService: true },
-    { deviceId: "B1", deviceName: "給湯器スイッチ", deviceType: "Bot", enableCloudService: true },
-    { deviceId: "C1", deviceName: "寝室カーテン", deviceType: "Curtain3", enableCloudService: true },
-    { deviceId: "K1", deviceName: "玄関", deviceType: "Smart Lock Pro", enableCloudService: true },
-    { deviceId: "M1", deviceName: "リビング温湿度", deviceType: "Meter Pro(CO2)", enableCloudService: true },
-    { deviceId: "M2", deviceName: "寝室", deviceType: "MeterPlus", enableCloudService: true },
-    { deviceId: "S1", deviceName: "窓センサー", deviceType: "Contact Sensor", enableCloudService: true },
-    { deviceId: "H1", deviceName: "ハブ2", deviceType: "Hub 2", enableCloudService: true },
-    { deviceId: "H2", deviceName: "ハブミニ", deviceType: "Hub Mini", enableCloudService: false },
+    { deviceId: "L1", deviceName: name("リビング照明", "Living Room Light"), deviceType: "Ceiling Light", enableCloudService: true },
+    { deviceId: "L2", deviceName: name("テープライト", "LED Strip"), deviceType: "Strip Light", enableCloudService: true },
+    { deviceId: "P1", deviceName: name("電気ケトル", "Kettle"), deviceType: "Plug Mini (JP)", enableCloudService: true },
+    { deviceId: "B1", deviceName: name("給湯器スイッチ", "Water Heater"), deviceType: "Bot", enableCloudService: true },
+    { deviceId: "C1", deviceName: name("寝室カーテン", "Bedroom Curtain"), deviceType: "Curtain3", enableCloudService: true },
+    { deviceId: "K1", deviceName: name("玄関", "Front Door"), deviceType: "Smart Lock Pro", enableCloudService: true },
+    { deviceId: "M1", deviceName: name("リビング", "Living Room"), deviceType: "Meter Pro(CO2)", enableCloudService: true },
+    { deviceId: "M2", deviceName: name("寝室", "Bedroom"), deviceType: "MeterPlus", enableCloudService: true },
+    { deviceId: "S1", deviceName: name("窓センサー", "Window Sensor"), deviceType: "Contact Sensor", enableCloudService: true },
+    { deviceId: "H1", deviceName: name("ハブ2", "Hub 2"), deviceType: "Hub 2", enableCloudService: true },
+    { deviceId: "H2", deviceName: name("ハブミニ", "Hub Mini"), deviceType: "Hub Mini", enableCloudService: false },
   ],
   infraredRemoteList: [
-    { deviceId: "I1", deviceName: "リビングエアコン", remoteType: "Air Conditioner" },
-    { deviceId: "I2", deviceName: "テレビ", remoteType: "TV" },
-    { deviceId: "I3", deviceName: "扇風機", remoteType: "DIY Fan" },
+    { deviceId: "I1", deviceName: name("リビングエアコン", "Living Room AC"), remoteType: "Air Conditioner" },
+    { deviceId: "I2", deviceName: name("テレビ", "TV"), remoteType: "TV" },
+    { deviceId: "I3", deviceName: name("扇風機", "Fan"), remoteType: "DIY Fan" },
   ],
 };
 
@@ -35,17 +39,24 @@ const statuses: Record<string, Record<string, unknown>> = {
 };
 
 const scenes = [
-  { sceneId: "sc1", sceneName: "おはよう" },
-  { sceneId: "sc2", sceneName: "おやすみ" },
-  { sceneId: "sc3", sceneName: "外出" },
+  { sceneId: "sc1", sceneName: name("おはよう", "Good Morning") },
+  { sceneId: "sc2", sceneName: name("おやすみ", "Good Night") },
+  { sceneId: "sc3", sceneName: name("外出", "Away") },
 ];
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// デモ用：お気に入りが未設定なら初期値を入れておく
 try {
+  // デモ用：お気に入りが未設定なら初期値を入れておく
   if (localStorage.getItem("favorites") == null) {
     localStorage.setItem("favorites", JSON.stringify(["L1", "P1", "K1", "C1", "M1", "I1"]));
+  }
+  // スクリーンショット用（?shot）：ヒントを隠し、エアコンを運転中にしておく
+  if (new URLSearchParams(location.search).has("shot")) {
+    localStorage.setItem("hintDismissed", "true");
+    localStorage.setItem("ir:I1:ac", JSON.stringify({ on: true, temp: 26, mode: 2, fan: 1 }));
+    // ヘッドレスブラウザは狭いウィンドウを作れないため、パネルは実寸に固定して撮る
+    if (location.hash === "#tray") document.body.style.cssText += "width:340px;height:520px;";
   }
 } catch {
   /* 無視 */
