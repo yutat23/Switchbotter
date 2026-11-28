@@ -1,0 +1,413 @@
+mod credentials;
+mod switchbot;
+
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::{Duration, Instant},
+};
+
+use credentials::Credentials;
+use reqwest::Method;
+use serde_json::{json, Value};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
+};
+use tauri_plugin_autostart::ManagerExt;
+
+/// トレイのクイックパネルのウィンドウラベル
+const PANEL: &str = "tray";
+const PANEL_WIDTH: f64 = 340.0;
+const PANEL_HEIGHT: f64 = 520.0;
+
+struct AppState {
+    client: reqwest::Client,
+    /// 認証情報のキャッシュ（毎回キーチェーンを読まないため）
+    creds: Mutex<Option<Credentials>>,
+    vibrancy: AtomicBool,
+    /// パネルがフォーカス喪失で閉じた時刻（トレイクリックで即再表示されるのを防ぐ）
+    panel_hidden_at: Mutex<Option<Instant>>,
+}
+
+impl AppState {
+    fn creds(&self) -> Result<Credentials, String> {
+        let mut guard = self.creds.lock().map_err(|_| "内部エラー".to_string())?;
+        if guard.is_none() {
+            *guard = credentials::load()?;
+        }
+        guard
+            .clone()
+            .ok_or_else(|| "認証情報が設定されていません".to_string())
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
+        let creds = self.creds()?;
+        switchbot::request(&self.client, &creds, method, path, body).await
+    }
+}
+
+// ---------- コマンド（フロントエンドから呼ばれる） ----------
+
+#[tauri::command]
+fn has_credentials(state: State<'_, AppState>) -> bool {
+    state.creds().is_ok()
+}
+
+#[tauri::command]
+async fn save_credentials(
+    state: State<'_, AppState>,
+    token: String,
+    secret: String,
+) -> Result<(), String> {
+    let creds = Credentials {
+        token: token.trim().to_string(),
+        secret: secret.trim().to_string(),
+    };
+    if creds.token.is_empty() || creds.secret.is_empty() {
+        return Err("トークンとシークレットを入力してください".into());
+    }
+    // 実際に API を呼んで有効か確認してから保存する
+    switchbot::request(&state.client, &creds, Method::GET, "/devices", None).await?;
+    credentials::save(&creds)?;
+    *state.creds.lock().map_err(|_| "内部エラー".to_string())? = Some(creds);
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_credentials(state: State<'_, AppState>) -> Result<(), String> {
+    credentials::clear()?;
+    *state.creds.lock().map_err(|_| "内部エラー".to_string())? = None;
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_devices(state: State<'_, AppState>) -> Result<Value, String> {
+    state.call(Method::GET, "/devices", None).await
+}
+
+#[tauri::command]
+async fn get_device_status(state: State<'_, AppState>, device_id: String) -> Result<Value, String> {
+    state
+        .call(Method::GET, &format!("/devices/{device_id}/status"), None)
+        .await
+}
+
+#[tauri::command]
+async fn send_command(
+    state: State<'_, AppState>,
+    device_id: String,
+    command: String,
+    parameter: Option<Value>,
+    command_type: Option<String>,
+) -> Result<Value, String> {
+    let body = json!({
+        "command": command,
+        "parameter": parameter.unwrap_or_else(|| json!("default")),
+        "commandType": command_type.unwrap_or_else(|| "command".into()),
+    });
+    state
+        .call(Method::POST, &format!("/devices/{device_id}/commands"), Some(body))
+        .await
+}
+
+#[tauri::command]
+async fn get_scenes(state: State<'_, AppState>) -> Result<Value, String> {
+    state.call(Method::GET, "/scenes", None).await
+}
+
+#[tauri::command]
+async fn execute_scene(state: State<'_, AppState>, scene_id: String) -> Result<Value, String> {
+    state
+        .call(Method::POST, &format!("/scenes/{scene_id}/execute"), None)
+        .await
+}
+
+#[tauri::command]
+fn is_vibrancy_enabled(state: State<'_, AppState>) -> bool {
+    state.vibrancy.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn open_main_window(app: AppHandle) {
+    hide_panel(&app);
+    show_main(&app);
+}
+
+#[tauri::command]
+fn hide_tray_panel(app: AppHandle) {
+    hide_panel(&app);
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|e| format!("自動起動の状態を取得できませんでした: {e}"))
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    let result = if enabled {
+        launcher.enable()
+    } else {
+        launcher.disable()
+    };
+    result.map_err(|e| format!("自動起動を設定できませんでした: {e}"))
+}
+
+// ---------- ウィンドウ操作 ----------
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn toggle_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let visible = w.is_visible().unwrap_or(false);
+        let focused = w.is_focused().unwrap_or(false);
+        if visible && focused {
+            let _ = w.hide();
+        } else {
+            show_main(app);
+        }
+    }
+}
+
+fn hide_panel(app: &AppHandle) {
+    if let Some(p) = app.get_webview_window(PANEL) {
+        let _ = p.hide();
+    }
+}
+
+/// トレイアイコンの近くにクイックパネルを表示する（表示中なら閉じる）
+fn toggle_panel(app: &AppHandle, cursor: PhysicalPosition<f64>) {
+    let Some(w) = app.get_webview_window(PANEL) else {
+        return;
+    };
+    if w.is_visible().unwrap_or(false) {
+        let _ = w.hide();
+        return;
+    }
+    // 直前にフォーカス喪失で閉じたばかりなら（＝トレイをクリックして閉じた）再表示しない
+    let state = app.state::<AppState>();
+    let recently_hidden = state
+        .panel_hidden_at
+        .lock()
+        .ok()
+        .and_then(|t| *t)
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(300));
+    if recently_hidden {
+        return;
+    }
+
+    let size = w.outer_size().unwrap_or_default();
+    let (pw, ph) = (size.width as f64, size.height as f64);
+    let mut x = cursor.x - pw / 2.0;
+    let mut y = cursor.y + 12.0;
+    if let Ok(monitors) = w.available_monitors() {
+        let hit = monitors.into_iter().find(|m| {
+            let (p, s) = (m.position(), m.size());
+            cursor.x >= p.x as f64
+                && cursor.x < (p.x + s.width as i32) as f64
+                && cursor.y >= p.y as f64
+                && cursor.y < (p.y + s.height as i32) as f64
+        });
+        if let Some(m) = hit {
+            let (p, s, scale) = (m.position(), m.size(), m.scale_factor());
+            let (left, top) = (p.x as f64, p.y as f64);
+            let (right, bottom) = (left + s.width as f64, top + s.height as f64);
+            let margin = 10.0 * scale;
+            // タスクバーが下にある（Windows）ならアイコンの上に、上にある（macOS）なら下に出す
+            y = if cursor.y > (top + bottom) / 2.0 {
+                cursor.y - ph - 36.0 * scale
+            } else {
+                cursor.y + 16.0 * scale
+            };
+            x = x.clamp(left + margin, (right - pw - margin).max(left + margin));
+            y = y.clamp(top + margin, (bottom - ph - margin).max(top + margin));
+        }
+    }
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+    let _ = w.show();
+    let _ = w.set_focus();
+    let _ = app.emit_to(PANEL, "tray-panel-opened", ());
+}
+
+/// すりガラス効果（Windows: Mica / macOS: vibrancy）を適用する
+#[allow(unused_variables, unreachable_code)]
+fn apply_vibrancy(window: &tauri::WebviewWindow, panel: bool) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        return window_vibrancy::apply_mica(window, None).is_ok();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use window_vibrancy::NSVisualEffectMaterial;
+        let (material, radius) = if panel {
+            (NSVisualEffectMaterial::Popover, Some(12.0))
+        } else {
+            (NSVisualEffectMaterial::Sidebar, None)
+        };
+        return window_vibrancy::apply_vibrancy(window, material, None, radius).is_ok();
+    }
+    false
+}
+
+/// クイックパネル用のウィンドウを（非表示で）作っておく
+fn build_panel(app: &AppHandle) -> tauri::Result<()> {
+    let w = WebviewWindowBuilder::new(app, PANEL, WebviewUrl::App("index.html".into()))
+        .title("Switchbotter")
+        .inner_size(PANEL_WIDTH, PANEL_HEIGHT)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .build()?;
+    apply_vibrancy(&w, true);
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    use tauri_plugin_window_state::StateFlags;
+
+    tauri::Builder::default()
+        // 多重起動を防ぐ（2つ目を起動したら既存のウィンドウを前面に出す）。最初に登録する必要がある
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .manage(AppState {
+            client: reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(15))
+                .build()
+                .expect("HTTP クライアントの初期化に失敗しました"),
+            creds: Mutex::new(None),
+            vibrancy: AtomicBool::new(false),
+            panel_hidden_at: Mutex::new(None),
+        })
+        // ログイン時の自動起動（自動起動時は --minimized でトレイに常駐したまま起動）
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
+        // ウィンドウの位置とサイズを記憶する（表示状態は記憶しない）
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
+                .with_denylist(&[PANEL])
+                .build(),
+        )
+        .setup(|app| {
+            // メインウィンドウ（設定では非表示で作られる）
+            if let Some(window) = app.get_webview_window("main") {
+                let ok = apply_vibrancy(&window, false);
+                app.state::<AppState>().vibrancy.store(ok, Ordering::Relaxed);
+                if !std::env::args().any(|a| a == "--minimized") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
+            build_panel(app.handle())?;
+
+            // タスクトレイ（macOS ではメニューバー）
+            // 左クリック: クイックパネル / 右クリック: メニュー
+            let show = MenuItem::with_id(app, "show", "Switchbotter を開く", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &sep, &quit])?;
+            let mut tray = TrayIconBuilder::with_id("main")
+                .tooltip("Switchbotter")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => show_main(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        position,
+                        ..
+                    } = event
+                    {
+                        toggle_panel(tray.app_handle(), position);
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            // グローバルショートカット: Ctrl+Alt+S（macOS は ⌘⌥S）でウィンドウ表示を切り替え
+            {
+                use tauri_plugin_global_shortcut::{
+                    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState,
+                };
+                #[cfg(target_os = "macos")]
+                let mods = Modifiers::SUPER | Modifiers::ALT;
+                #[cfg(not(target_os = "macos"))]
+                let mods = Modifiers::CONTROL | Modifiers::ALT;
+                let toggle = Shortcut::new(Some(mods), Code::KeyS);
+                app.handle().plugin(
+                    tauri_plugin_global_shortcut::Builder::new()
+                        .with_handler(move |app, shortcut, event| {
+                            if shortcut == &toggle && event.state() == ShortcutState::Pressed {
+                                toggle_main(app);
+                            }
+                        })
+                        .build(),
+                )?;
+                // 他アプリと競合して登録できなくても起動は続ける
+                if let Err(e) = app.global_shortcut().register(toggle) {
+                    eprintln!("グローバルショートカットを登録できませんでした: {e}");
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            // 閉じるボタンではトレイに格納する（終了はトレイメニューから）
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            // クイックパネルはフォーカスが外れたら閉じる
+            WindowEvent::Focused(false) if window.label() == PANEL => {
+                let _ = window.hide();
+                if let Ok(mut t) = window.state::<AppState>().panel_hidden_at.lock() {
+                    *t = Some(Instant::now());
+                }
+            }
+            _ => {}
+        })
+        .invoke_handler(tauri::generate_handler![
+            has_credentials,
+            save_credentials,
+            clear_credentials,
+            get_devices,
+            get_device_status,
+            send_command,
+            get_scenes,
+            execute_scene,
+            is_vibrancy_enabled,
+            open_main_window,
+            hide_tray_panel,
+            get_autostart,
+            set_autostart,
+        ])
+        .run(tauri::generate_context!())
+        .expect("アプリの起動に失敗しました");
+}

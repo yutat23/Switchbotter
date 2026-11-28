@@ -1,0 +1,546 @@
+/* ============================================================
+   v0.2 追加分：サマリー・右クリックメニュー・スケルトン・クイックパネル
+   ============================================================ */
+
+.tile-icon.clickable {
+  border: 0;
+  padding: 0;
+  transition: background 0.2s, color 0.2s, transform 0.1s;
+}
+
+.tile-icon.clickable:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.tile-icon.clickable:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.fav-mark {
+  color: #ffcc00;
+  fill: #ffcc00;
+}
+
+.err-text {
+  color: var(--danger);
+}
+
+.search-clear {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-3);
+  color: var(--content-bg);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* ---------- 状態サマリー ---------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px 0 6px;
+  border: 1px solid var(--tile-border);
+  border-radius: 20px;
+  background: var(--tile-bg);
+  box-shadow: var(--tile-shadow);
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.chip:hover {
+  background: var(--tile-on-bg);
+}
+
+.chip-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--c);
+  color: #fff;
+}
+
+.chip.warn .chip-icon {
+  background: var(--c-climate);
+}
+
+.chip-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.chip-label {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.chip-value {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chip.warn .chip-value {
+  color: var(--c-climate);
+}
+
+/* ---------- ヒント ---------- */
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 22px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.hint svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.hint span {
+  flex: 1;
+}
+
+.hint-close {
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ---------- 空表示・スケルトン ---------- */
+
+.empty-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--control-bg);
+  color: var(--text-3);
+}
+
+.empty p {
+  max-width: 360px;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.shimmer {
+  background: linear-gradient(90deg, var(--control-bg) 0%, var(--control-hover) 50%, var(--control-bg) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.skeleton-chips {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.skeleton-chip {
+  width: 130px;
+  height: 40px;
+  border-radius: 20px;
+}
+
+.tile.skeleton {
+  gap: 10px;
+}
+
+.skeleton-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  margin-bottom: 10px;
+}
+
+.skeleton-bar {
+  height: 11px;
+  border-radius: 6px;
+}
+
+.skeleton-line {
+  display: inline-block;
+  width: 70px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--control-bg);
+  vertical-align: middle;
+}
+
+/* ---------- 右クリックメニュー ---------- */
+
+.context-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 190px;
+  padding: 5px;
+  border-radius: 9px;
+  background: rgba(246, 246, 248, 0.86);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.18);
+  animation: fade 0.1s ease-out;
+}
+
+@media (prefers-color-scheme: dark) {
+  .context-menu {
+    background: rgba(44, 44, 46, 0.86);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.15);
+  }
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+}
+
+.menu-item:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+.menu-item.danger:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
+.menu-icon {
+  width: 16px;
+  display: grid;
+  place-items: center;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--separator);
+}
+
+/* ---------- 設定シートの追加分 ---------- */
+
+.group-row.column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.hidden-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ============================================================
+   クイックパネル（タスクトレイ / メニューバー）
+   ============================================================ */
+
+html.is-panel body {
+  background: var(--sheet-bg);
+}
+
+html.is-panel.vibrancy body {
+  background: transparent;
+}
+
+.panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* macOS は透過ウィンドウなので角丸と枠を CSS で描く */
+html.mac .panel {
+  border-radius: 12px;
+  border: 0.5px solid var(--separator);
+}
+
+html.mac:not(.vibrancy) .panel {
+  background: var(--sheet-bg);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.panel-title {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 10px 10px;
+}
+
+.panel-body h4 {
+  margin: 10px 4px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.panel-scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.panel-scene {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 1px solid var(--tile-border);
+  border-radius: 14px;
+  background: var(--group-bg);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.panel-scene svg {
+  color: #ff6b35;
+}
+
+.panel-scene:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.panel-scene:hover:not(:disabled) svg {
+  color: #fff;
+}
+
+.qlist {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--group-bg);
+  border: 1px solid var(--tile-border);
+  overflow: hidden;
+}
+
+.qrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: 7px 10px;
+}
+
+.qrow + .qrow {
+  border-top: 1px solid var(--separator);
+}
+
+.qicon {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--icon-off-bg);
+  color: var(--icon-off-fg);
+  transition: background 0.2s, color 0.2s;
+}
+
+.qrow.on .qicon {
+  background: var(--c);
+  color: #fff;
+}
+
+.qicon.clickable:active {
+  transform: scale(0.92);
+}
+
+.qtext {
+  flex: 1;
+  min-width: 0;
+}
+
+.qname {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qsub {
+  font-size: 11px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qrow.warn .qsub {
+  color: var(--c-climate);
+}
+
+.qaction {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qaction .pill {
+  height: 24px;
+  font-size: 11.5px;
+}
+
+.qaction .pill.icon-only {
+  width: 26px;
+}
+
+.qreadout {
+  font-size: 15px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.panel-empty.small {
+  padding: 18px 16px;
+  border-radius: 10px;
+  background: var(--group-bg);
+  border: 1px dashed var(--separator);
+  font-size: 12px;
+}
+
+.panel-empty.small svg {
+  color: #ffcc00;
+}
+
+.panel-empty p {
+  margin: 0;
+}
+
+.panel-msg {
+  margin: 0 10px 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.panel-msg.error {
+  background: rgba(255, 59, 48, 0.12);
+  color: var(--danger);
+}
+
+.panel-msg.info {
+  background: rgba(52, 199, 89, 0.14);
+  color: #248a3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  .panel-msg.info {
+    color: #30d158;
+  }
+}
+
+.panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  flex-shrink: 0;
+  padding: 0 8px 0 6px;
+  border-top: 1px solid var(--separator);
+}
+
+.panel-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12.5px;
+}
+
+.panel-open:hover {
+  background: var(--control-bg);
+}
+
+.panel-foot kbd {
+  font-size: 10.5px;
+  color: var(--text-2);
+}
