@@ -5,6 +5,21 @@
 SwitchBot のデバイスを PC（Windows / macOS）から操作するデスクトップアプリです。
 Tauri v2 ＋ React ＋ TypeScript で作っており、SwitchBot 公式 API v1.1 を使用します。
 
+![メイン画面](docs/screenshots/ja/main.png)
+
+| ダークモード | クイックパネル（トレイ） |
+| --- | --- |
+| <img src="docs/screenshots/ja/main-dark.png" alt="ダークモード" width="560"> | <img src="docs/screenshots/ja/panel.png" alt="クイックパネル" width="220"> |
+
+<details>
+<summary>設定画面</summary>
+
+![設定画面](docs/screenshots/ja/settings.png)
+
+</details>
+
+<sub>スクリーンショットはデモデータで撮影しています。</sub>
+
 ## 主な機能
 
 - **初回セットアップ**：トークンとシークレットを入力して連携します。認証情報は OS の資格情報ストアに保存されます。

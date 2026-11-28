@@ -5,6 +5,21 @@
 A desktop app for controlling your SwitchBot devices from your computer (Windows / macOS).
 Built with Tauri v2, React and TypeScript on top of the official SwitchBot API v1.1.
 
+![Main window](docs/screenshots/en/main.png)
+
+| Dark mode | Quick panel (tray) |
+| --- | --- |
+| <img src="docs/screenshots/en/main-dark.png" alt="Dark mode" width="560"> | <img src="docs/screenshots/en/panel.png" alt="Quick panel" width="220"> |
+
+<details>
+<summary>Settings</summary>
+
+![Settings](docs/screenshots/en/settings.png)
+
+</details>
+
+<sub>Screenshots show demo data.</sub>
+
 ## Features
 
 - **Setup**: Connect by entering your token and secret. Credentials are stored in the OS credential store.
