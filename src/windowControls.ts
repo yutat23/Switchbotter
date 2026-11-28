@@ -6,17 +6,17 @@ export type WcStyle = "mac" | "graphite" | "windows" | "gnome" | "original";
 
 /** 各スタイルと、ボタンを置く側 */
 export const WC_STYLES: { id: WcStyle; side: "left" | "right" }[] = [
+  { id: "original", side: "right" },
   { id: "mac", side: "left" },
   { id: "graphite", side: "left" },
   { id: "windows", side: "right" },
   { id: "gnome", side: "right" },
-  { id: "original", side: "right" },
 ];
 
-/** 既定のスタイル */
-export const DEFAULT_WC_STYLE: WcStyle = "mac";
+/** 既定のスタイル（Switchbotter 独自のデザイン） */
+export const DEFAULT_WC_STYLE: WcStyle = "original";
 
-export const sideOf = (s: WcStyle) => WC_STYLES.find((x) => x.id === s)?.side ?? "left";
+export const sideOf = (s: WcStyle) => WC_STYLES.find((x) => x.id === s)?.side ?? "right";
 
 const KEY = "windowControls";
 const isStyle = (v: unknown): v is WcStyle => WC_STYLES.some((s) => s.id === v);
