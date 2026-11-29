@@ -252,6 +252,11 @@ export function curtainCommand(type: string, open: boolean): { command: string; 
   return { command: open ? "turnOn" : "turnOff", parameter: "default", patch: { slidePosition: open ? 0 : 100 } };
 }
 
+/** 照明の明るさ（1〜100%）を指定するコマンド。明るさを変えると点灯するので power も on にする */
+export function brightnessCommand(v: number): { command: string; parameter: unknown; patch: Status } {
+  return { command: "setBrightness", parameter: String(v), patch: { brightness: v, power: "on" } };
+}
+
 /** 一時停止に対応するカーテン */
 export const curtainCanPause = (type: string) => type === "Curtain" || type === "Curtain3";
 

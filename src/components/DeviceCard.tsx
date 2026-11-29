@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Status } from "../api";
 import {
+  brightnessCommand,
   curtainCanPause,
   curtainCommand,
   curtainHasPosition,
@@ -72,7 +73,10 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
           max={100}
           disabled={disabled}
           format={(v) => `${v}%`}
-          onCommit={(v) => onCommand("setBrightness", String(v), { brightness: v, power: "on" })}
+          onCommit={(v) => {
+            const c = brightnessCommand(v);
+            onCommand(c.command, c.parameter, c.patch);
+          }}
         />
       );
       break;

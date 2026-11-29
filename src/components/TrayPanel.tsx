@@ -13,6 +13,7 @@ import {
 } from "../api";
 import {
   acParam,
+  brightnessCommand,
   curtainCanPause,
   curtainCommand,
   curtainHasPosition,
@@ -276,6 +277,22 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
   let below: ReactNode = null;
   if (sum.toggleable) {
     action = <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={t("dev.power", { name: d.deviceName })} />;
+    // 照明は明るさもスライダーで変えられる（離したときに送信）
+    if (d.kind === "light") {
+      below = (
+        <Slider
+          value={typeof s.brightness === "number" ? s.brightness : 100}
+          min={1}
+          max={100}
+          disabled={disabled}
+          format={(v) => `${v}%`}
+          onCommit={(v) => {
+            const c = brightnessCommand(v);
+            run(d.deviceId, c.command, c.parameter, c.patch);
+          }}
+        />
+      );
+    }
   } else if (d.kind === "bot") {
     action = <Pill disabled={disabled} onClick={() => run(d.deviceId, "press")}>{t("dev.press")}</Pill>;
   } else if (d.kind === "lock") {
