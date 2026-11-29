@@ -1,6 +1,17 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Status } from "../api";
-import { curtainCommand, fmtNum, KIND_ICON, powerPatch, summarize, viewKey, type DeviceItem } from "../devices";
+import {
+  curtainCanPause,
+  curtainCommand,
+  curtainHasPosition,
+  curtainPositionCommand,
+  fmtNum,
+  KIND_ICON,
+  powerPatch,
+  summarize,
+  viewKey,
+  type DeviceItem,
+} from "../devices";
 import { useI18n } from "../i18n";
 import { Pill, Slider, Spinner, Toggle } from "./Controls";
 import { Icon } from "./Icon";
@@ -174,17 +185,19 @@ function CurtainControls({
   const openClose = (
     <div className="btn-row">
       <Pill icon="up" disabled={disabled} onClick={() => move(true)}>{t("dev.open")}</Pill>
-      {(type === "Curtain" || type === "Curtain3") && (
+      {curtainCanPause(type) && (
         <Pill icon="pause" disabled={disabled} onClick={() => onCommand("pause")} title={t("dev.pause")} />
       )}
       <Pill icon="down" disabled={disabled} onClick={() => move(false)}>{t("dev.close")}</Pill>
     </div>
   );
-  if (type === "Blind Tilt") return openClose;
+  if (!curtainHasPosition(type)) return openClose;
 
   const pos = typeof s.slidePosition === "number" ? s.slidePosition : 0;
-  const setPos = (closed: number) =>
-    onCommand("setPosition", type === "Roller Shade" ? closed : `0,ff,${closed}`, { slidePosition: closed });
+  const setOpen = (open: number) => {
+    const c = curtainPositionCommand(type, open);
+    onCommand(c.command, c.parameter, c.patch);
+  };
   return (
     <>
       {openClose}
@@ -192,7 +205,7 @@ function CurtainControls({
         value={100 - pos}
         disabled={disabled}
         format={(v) => t("st.percentOpen", { n: v })}
-        onCommit={(v) => setPos(100 - v)}
+        onCommit={setOpen}
       />
     </>
   );

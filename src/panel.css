@@ -405,6 +405,7 @@ html.mac:not(.vibrancy) .panel {
 
 .qrow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-height: 50px;
@@ -477,6 +478,13 @@ html.mac:not(.vibrancy) .panel {
 
 .qaction .pill.icon-only {
   width: 26px;
+}
+
+/* 2行目の操作（アイコンの幅＋間隔だけ字下げして、名前の位置にそろえる） */
+.qbelow {
+  flex-basis: 100%;
+  margin-top: -4px;
+  padding-left: 40px;
 }
 
 .qreadout {

@@ -252,6 +252,22 @@ export function curtainCommand(type: string, open: boolean): { command: string; 
   return { command: open ? "turnOn" : "turnOff", parameter: "default", patch: { slidePosition: open ? 0 : 100 } };
 }
 
+/** 一時停止に対応するカーテン */
+export const curtainCanPause = (type: string) => type === "Curtain" || type === "Curtain3";
+
+/** 開き具合を指定できるカーテン（ブラインドポールは角度なので対象外） */
+export const curtainHasPosition = (type: string) => type !== "Blind Tilt";
+
+/** 開き具合（%、100 = 全開）を指定して動かすコマンド。API の slidePosition は 0 = 全開・100 = 全閉 */
+export function curtainPositionCommand(type: string, openPercent: number): { command: string; parameter: unknown; patch: Status } {
+  const closed = 100 - openPercent;
+  return {
+    command: "setPosition",
+    parameter: type === "Roller Shade" ? closed : `0,ff,${closed}`,
+    patch: { slidePosition: closed },
+  };
+}
+
 // ---------- 赤外線リモコン ----------
 
 export type RemoteKind = "ac" | "tv" | "light" | "diy" | "generic";

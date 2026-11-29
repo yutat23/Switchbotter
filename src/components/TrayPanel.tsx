@@ -13,7 +13,10 @@ import {
 } from "../api";
 import {
   acParam,
+  curtainCanPause,
   curtainCommand,
+  curtainHasPosition,
+  curtainPositionCommand,
   DEFAULT_AC,
   fmtNum,
   hasStatus,
@@ -30,7 +33,7 @@ import {
 } from "../devices";
 import { useI18n } from "../i18n";
 import { CACHE, loadPrefs, sortByOrder, type StatusCache } from "../prefs";
-import { Pill, Spinner, Toggle } from "./Controls";
+import { Pill, Slider, Spinner, Toggle } from "./Controls";
 import { LockButton } from "./DeviceCard";
 import { Icon } from "./Icon";
 import { remoteSummary } from "./RemoteCard";
@@ -229,7 +232,7 @@ export function TrayPanel() {
 
 type RunFn = (id: string, command: string, parameter?: unknown, patch?: Status, physical?: boolean, commandType?: string) => Promise<boolean>;
 
-function Row({ icon, cat, on, warn, name, sub, onIcon, children }: {
+function Row({ icon, cat, on, warn, name, sub, onIcon, children, below }: {
   icon: Parameters<typeof Icon>[0]["name"];
   cat: string;
   on: boolean;
@@ -238,6 +241,8 @@ function Row({ icon, cat, on, warn, name, sub, onIcon, children }: {
   sub: ReactNode;
   onIcon?: () => void;
   children?: ReactNode;
+  /** 2行目に置く操作（カーテンの開き具合など） */
+  below?: ReactNode;
 }) {
   return (
     <div className={`qrow cat-${cat}${on ? " on" : ""}${warn ? " warn" : ""}`}>
@@ -255,6 +260,7 @@ function Row({ icon, cat, on, warn, name, sub, onIcon, children }: {
         <div className="qsub">{sub}</div>
       </div>
       <div className="qaction">{children}</div>
+      {below && <div className="qbelow">{below}</div>}
     </div>
   );
 }
@@ -267,6 +273,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
   const icon = d.kind === "lock" && !sum.on && s.lockState ? "unlock" : KIND_ICON[d.kind];
 
   let action: ReactNode = null;
+  let below: ReactNode = null;
   if (sum.toggleable) {
     action = <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={t("dev.power", { name: d.deviceName })} />;
   } else if (d.kind === "bot") {
@@ -281,9 +288,27 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
     action = (
       <>
         <Pill icon="up" disabled={disabled} onClick={() => move(true)} title={t("dev.open")} />
+        {curtainCanPause(d.deviceType) && (
+          <Pill icon="pause" disabled={disabled} onClick={() => run(d.deviceId, "pause")} title={t("dev.pause")} />
+        )}
         <Pill icon="down" disabled={disabled} onClick={() => move(false)} title={t("dev.close")} />
       </>
     );
+    // 開き具合をスライダーで指定する（離したときに送信）
+    if (curtainHasPosition(d.deviceType)) {
+      const pos = typeof s.slidePosition === "number" ? s.slidePosition : 0;
+      below = (
+        <Slider
+          value={100 - pos}
+          disabled={disabled}
+          format={(v) => t("st.percentOpen", { n: v })}
+          onCommit={(v) => {
+            const c = curtainPositionCommand(d.deviceType, v);
+            run(d.deviceId, c.command, c.parameter, c.patch);
+          }}
+        />
+      );
+    }
   } else if (d.kind === "meter") {
     action = <span className="qreadout">{fmtNum(s.temperature)}℃</span>;
   } else if (d.kind === "vacuum") {
@@ -310,6 +335,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
       name={d.deviceName}
       sub={busy ? t("panel.sending") : sum.sub || d.deviceType}
       onIcon={sum.toggleable && !disabled ? () => setPower(!sum.on) : undefined}
+      below={below}
     >
       {action}
     </Row>
