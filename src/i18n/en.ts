@@ -202,7 +202,9 @@ const en: Dict = {
   "tray.open": "Open Switchbotter",
   "tray.quit": "Quit",
 
-  "err.auth": "Authentication failed. Please check your token and secret.",
+  "err.auth": "Authentication failed. Please check your token and secret. (This error also occurs when the daily limit of 10,000 API calls is reached.)",
+
+  "err.authOrLimit": "The API rejected the request. You may have reached the daily limit of 10,000 calls; please try again later. If you regenerated your token, reconnect from Settings.",
   "err.rateLimit": "Daily API limit (10,000 calls) reached.",
   "err.http": "Server error (HTTP {detail})",
   "err.network": "Could not connect to the SwitchBot server: {detail}",

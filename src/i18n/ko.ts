@@ -202,7 +202,9 @@ const ko: Dict = {
   "tray.open": "Switchbotter 열기",
   "tray.quit": "종료",
 
-  "err.auth": "인증에 실패했습니다. 토큰과 시크릿을 확인하세요.",
+  "err.auth": "인증에 실패했습니다. 토큰과 시크릿을 확인하세요. (하루 API 호출 한도 10,000회에 도달한 경우에도 이 오류가 발생합니다.)",
+
+  "err.authOrLimit": "API가 요청을 거부했습니다. 하루 호출 한도(10,000회)에 도달했을 수 있습니다. 잠시 후 다시 시도하세요. 토큰을 다시 발급했다면 설정에서 다시 연결하세요.",
   "err.rateLimit": "하루 API 호출 한도(10,000회)에 도달했습니다.",
   "err.http": "서버 오류가 발생했습니다(HTTP {detail})",
   "err.network": "SwitchBot 서버에 연결할 수 없습니다: {detail}",

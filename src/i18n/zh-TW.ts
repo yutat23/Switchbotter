@@ -202,7 +202,9 @@ const zhTW: Dict = {
   "tray.open": "開啟 Switchbotter",
   "tray.quit": "結束",
 
-  "err.auth": "驗證失敗，請檢查權杖與密鑰。",
+  "err.auth": "驗證失敗，請檢查權杖與密鑰。（達到每日 10,000 次 API 呼叫上限時也會出現此錯誤。）",
+
+  "err.authOrLimit": "API 拒絕了請求。可能已達到每日呼叫上限（10,000 次），請稍後再試。如果重新產生了權杖，請在設定中重新連結。",
   "err.rateLimit": "已達每日 API 呼叫上限（10,000 次）。",
   "err.http": "伺服器錯誤（HTTP {detail}）",
   "err.network": "無法連線至 SwitchBot 伺服器：{detail}",

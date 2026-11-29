@@ -5,7 +5,7 @@ use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 pub struct AppError {
-    /// エラーの種類（auth / rateLimit / network / api など）
+    /// エラーの種類（auth / authOrLimit / unauthorized / rateLimit / network / api など）
     pub code: &'static str,
     /// SwitchBot API の statusCode（code = "api" のとき）
     #[serde(skip_serializing_if = "Option::is_none")]

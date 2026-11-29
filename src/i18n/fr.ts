@@ -202,7 +202,9 @@ const fr: Dict = {
   "tray.open": "Ouvrir Switchbotter",
   "tray.quit": "Quitter",
 
-  "err.auth": "Échec de l’authentification. Vérifiez le jeton et le secret.",
+  "err.auth": "Échec de l’authentification. Vérifiez le jeton et le secret. (Cette erreur apparaît aussi lorsque la limite quotidienne de 10 000 appels API est atteinte.)",
+
+  "err.authOrLimit": "L’API a refusé la requête. La limite quotidienne de 10 000 appels est peut-être atteinte ; réessayez plus tard. Si vous avez régénéré le jeton, reconnectez-vous depuis les réglages.",
   "err.rateLimit": "Limite quotidienne de l’API atteinte (10 000 appels).",
   "err.http": "Erreur serveur (HTTP {detail})",
   "err.network": "Impossible de joindre le serveur SwitchBot : {detail}",

@@ -32,6 +32,8 @@ struct AppState {
     /// 認証情報のキャッシュ（毎回キーチェーンを読まないため）
     creds: Mutex<Option<Credentials>>,
     vibrancy: AtomicBool,
+    /// 今の認証情報で API 呼び出しが一度でも成功したか（401 の原因の推定に使う）
+    api_ok: AtomicBool,
     /// パネルがフォーカス喪失で閉じた時刻（トレイクリックで即再表示されるのを防ぐ）
     panel_hidden_at: Mutex<Option<Instant>>,
     /// トレイメニューの項目（表示言語に合わせて文言を差し替える）
@@ -58,7 +60,18 @@ impl AppState {
 
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> AppResult<Value> {
         let creds = self.creds()?;
-        switchbot::request(&self.client, &creds, method, path, body).await
+        let result = switchbot::request(&self.client, &creds, method, path, body).await;
+        match result {
+            Ok(_) => self.api_ok.store(true, Ordering::Relaxed),
+            // 401 は「認証失敗」と「1日の上限超過」を区別できない。
+            // この認証情報で成功したことがあるなら、上限超過の可能性が高い
+            Err(ref e) if e.code == "unauthorized" => {
+                let code = if self.api_ok.load(Ordering::Relaxed) { "authOrLimit" } else { "auth" };
+                return Err(AppError::new(code));
+            }
+            Err(_) => {}
+        }
+        result
     }
 }
 
@@ -83,9 +96,12 @@ async fn save_credentials(
         return Err(AppError::new("emptyCredentials"));
     }
     // 実際に API を呼んで有効か確認してから保存する
-    switchbot::request(&state.client, &creds, Method::GET, "/devices", None).await?;
+    switchbot::request(&state.client, &creds, Method::GET, "/devices", None)
+        .await
+        .map_err(|e| if e.code == "unauthorized" { AppError::new("auth") } else { e })?;
     credentials::save(&creds)?;
     *state.creds.lock().map_err(lock_err)? = Some(creds);
+    state.api_ok.store(true, Ordering::Relaxed);
     Ok(())
 }
 
@@ -93,6 +109,7 @@ async fn save_credentials(
 fn clear_credentials(state: State<'_, AppState>) -> AppResult<()> {
     credentials::clear()?;
     *state.creds.lock().map_err(lock_err)? = None;
+    state.api_ok.store(false, Ordering::Relaxed);
     Ok(())
 }
 
@@ -317,6 +334,7 @@ pub fn run() {
                 .expect("HTTP クライアントの初期化に失敗しました"),
             creds: Mutex::new(None),
             vibrancy: AtomicBool::new(false),
+            api_ok: AtomicBool::new(false),
             panel_hidden_at: Mutex::new(None),
             tray_items: Mutex::new(None),
         })

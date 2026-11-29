@@ -202,7 +202,9 @@ const de: Dict = {
   "tray.open": "Switchbotter öffnen",
   "tray.quit": "Beenden",
 
-  "err.auth": "Anmeldung fehlgeschlagen. Bitte Token und Secret prüfen.",
+  "err.auth": "Anmeldung fehlgeschlagen. Bitte Token und Secret prüfen. (Dieser Fehler tritt auch auf, wenn das Tageslimit von 10.000 API-Aufrufen erreicht ist.)",
+
+  "err.authOrLimit": "Die API hat die Anfrage abgelehnt. Möglicherweise ist das Tageslimit von 10.000 Aufrufen erreicht – bitte später erneut versuchen. Falls du den Token neu erstellt hast, verbinde dich in den Einstellungen erneut.",
   "err.rateLimit": "Tägliches API-Limit (10.000 Aufrufe) erreicht.",
   "err.http": "Serverfehler (HTTP {detail})",
   "err.network": "Keine Verbindung zum SwitchBot-Server: {detail}",

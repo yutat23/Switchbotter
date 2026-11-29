@@ -202,7 +202,9 @@ const zhCN: Dict = {
   "tray.open": "打开 Switchbotter",
   "tray.quit": "退出",
 
-  "err.auth": "认证失败，请检查令牌和密钥。",
+  "err.auth": "认证失败，请检查令牌和密钥。（达到每日 10,000 次 API 调用上限时也会出现此错误。）",
+
+  "err.authOrLimit": "API 拒绝了请求。可能已达到每日调用上限（10,000 次），请稍后再试。如果重新生成了令牌，请在设置中重新连接。",
   "err.rateLimit": "已达到每日 API 调用上限（10,000 次）。",
   "err.http": "服务器错误（HTTP {detail}）",
   "err.network": "无法连接到 SwitchBot 服务器：{detail}",

@@ -47,7 +47,10 @@ pub async fn request(
     let res = req.send().await.map_err(|e| AppError::with("network", e))?;
 
     match res.status() {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err(AppError::new("auth")),
+        // 401 は認証失敗だけでなく、1日の呼び出し上限（10,000回）超過でも返る（公式 README の Request limit）。
+        // どちらかは呼び出し側（AppState::call）で判断する
+        StatusCode::UNAUTHORIZED => return Err(AppError::new("unauthorized")),
+        StatusCode::FORBIDDEN => return Err(AppError::new("auth")),
         StatusCode::TOO_MANY_REQUESTS => return Err(AppError::new("rateLimit")),
         s if !s.is_success() => return Err(AppError::with("http", s.as_u16())),
         _ => {}
