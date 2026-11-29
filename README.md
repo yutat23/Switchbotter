@@ -20,6 +20,22 @@ Built with Tauri v2, React and TypeScript on top of the official SwitchBot API v
 
 <sub>Screenshots show demo data.</sub>
 
+## Download
+
+Get the latest installer from [Releases](https://github.com/yutat23/Switchbotter/releases/latest).
+
+| OS | File |
+| --- | --- |
+| Windows 10 / 11 | `Switchbotter_<version>_x64-setup.exe` (or the `.msi`) |
+| macOS 10.15+ (Apple Silicon / Intel) | `Switchbotter_<version>_universal.dmg` |
+
+Once installed, the app updates itself (see [Auto-update](#auto-update)).
+
+> The builds are not code-signed yet, so the OS warns you on first launch.
+> - **Windows**: if SmartScreen appears, click "More info" → "Run anyway".
+> - **macOS**: if the app "is damaged" or "cannot be opened", move it to Applications and run
+>   `xattr -dr com.apple.quarantine /Applications/Switchbotter.app` in Terminal.
+
 ## Features
 
 - **Setup**: Connect by entering your token and secret. Credentials are stored in the OS credential store.
@@ -41,6 +57,7 @@ Built with Tauri v2, React and TypeScript on top of the official SwitchBot API v
 - **Look & feel**: macOS-style design with translucent window effects (Mica on Windows 11, vibrancy on macOS) and dark mode.
 - **Window buttons**: Choose from Original (default), macOS, Graphite, Windows and GNOME styles on Windows / Linux. macOS uses the native buttons.
 - Remembers the window position and size.
+- **Auto-update**: Checks for new versions at launch and every 6 hours, then downloads, verifies and installs them in the background. You can also check manually or turn it off in Settings.
 - **Languages**: 日本語 / English / 简体中文 / 繁體中文 / 한국어 / Deutsch / Français. Follows the OS language by default and can be changed in Settings.
 
 ## Requirements
@@ -69,6 +86,30 @@ npm run screenshots   # Windows only (PowerShell 7 + Edge or Chrome)
 
 `scripts/screenshots.ps1` builds the app, serves it with `vite preview`, captures the demo UI in English and Japanese with a headless browser, adds the window frame and writes the images to `docs/screenshots/`.
 
+### Releasing
+
+1. Bump the version. This updates `package.json`, `src-tauri/Cargo.toml` and `Cargo.lock`, then creates a commit and a `v<version>` tag:
+   ```bash
+   npm version patch    # or minor / major / 1.2.3
+   ```
+2. Push the commit and the tag:
+   ```bash
+   git push --follow-tags
+   ```
+3. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds the Windows and macOS (universal) installers and attaches them to a **draft** release.
+4. Review the draft on GitHub and publish it. Installed apps pick up the update from that point.
+
+#### Auto-update
+
+- The app reads `latest.json` from the latest published release (`plugins.updater.endpoints` in `tauri.conf.json`) and only installs updates signed with the matching key.
+- The workflow needs these repository secrets:
+  - `TAURI_SIGNING_PRIVATE_KEY`: the private key
+  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password
+- Create a key pair with `npx tauri signer generate -w ~/.tauri/switchbotter.key` and put the public key in `plugins.updater.pubkey`.
+- Keep the private key safe. If you lose it, installed apps can no longer be updated automatically.
+- Release assets must be publicly downloadable, so the repository (or wherever the releases are hosted) must be public.
+- To try the update UI in the browser demo, open `http://localhost:1420/?update`.
+
 ## Getting your token and secret
 
 1. In the SwitchBot app on your phone, open Profile → Preferences
@@ -92,6 +133,7 @@ src/                     Frontend (React)
   devices.ts             Device kinds, categories and status summaries
   prefs.ts               Favorites, hidden devices and ordering
   windowControls.ts      Window button style setting
+  updater.ts             Update checks, download and install
   mock.ts                Demo data for browser previews
   i18n/                  Translations
   components/
@@ -102,12 +144,18 @@ src/                     Frontend (React)
     Settings.tsx         Settings sheet
     SortableGrid.tsx     Drag-and-drop grid (@dnd-kit)
     TrayPanel.tsx        Tray quick panel (same frontend in a separate window)
+    UpdateBanner.tsx     "New version available" notification
     WindowControls.tsx   Close / minimize / maximize buttons
 src-tauri/               Backend (Rust)
   src/switchbot.rs       API client (HMAC-SHA256 signing)
   src/credentials.rs     Credential storage (keyring)
   src/error.rs           Error codes returned to the frontend
   src/lib.rs             Tauri commands, tray, shortcuts, window effects
+scripts/
+  sync-version.mjs       Copies the version to Cargo.toml (run by npm version)
+  screenshots.ps1        Captures the README screenshots
+.github/workflows/
+  release.yml            Builds installers and creates a draft release on tag push
 ```
 
 All API requests and signing happen in Rust, so the secret is never exposed to the WebView (JavaScript).
