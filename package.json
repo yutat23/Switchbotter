@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "tauri": "tauri",
-    "screenshots": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/screenshots.ps1"
+    "screenshots": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/screenshots.ps1",
+    "version": "node scripts/sync-version.mjs && git add src-tauri/Cargo.toml src-tauri/Cargo.lock"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.1.0",
