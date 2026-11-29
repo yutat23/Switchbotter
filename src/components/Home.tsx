@@ -25,6 +25,7 @@ import {
 } from "../devices";
 import { useI18n } from "../i18n";
 import { applyReorder, CACHE, loadPrefs, savePrefs, sortByOrder, toggleIn, type Prefs } from "../prefs";
+import { startAutoCheck } from "../updater";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { Spinner } from "./Controls";
 import { DeviceCard, type StatusEntry } from "./DeviceCard";
@@ -33,6 +34,7 @@ import { RemoteCard } from "./RemoteCard";
 import { Settings } from "./Settings";
 import { SortableGrid } from "./SortableGrid";
 import { SummaryChips } from "./SummaryChips";
+import { UpdateBanner } from "./UpdateBanner";
 import { WindowControls } from "./WindowControls";
 
 interface Toast {
@@ -186,6 +188,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // アップデートの自動確認（起動後と6時間ごと）
+  useEffect(() => startAutoCheck(), []);
 
   // 自動更新（ウィンドウが隠れている間は API を消費しない）
   const lastRef = useRef<number>(0);
@@ -580,6 +585,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.id)} onClose={closeMenu} />}
 
       <div className="toasts">
+        <UpdateBanner />
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.tone}`}>
             {t.text}

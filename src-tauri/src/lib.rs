@@ -332,6 +332,10 @@ pub fn run() {
                 .with_denylist(&[PANEL])
                 .build(),
         )
+        // 自動アップデート（GitHub Releases の latest.json を確認し、署名を検証して更新する）
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // 更新後の再起動に使う
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             // メインウィンドウ（設定では非表示で作られる）
             if let Some(window) = app.get_webview_window("main") {

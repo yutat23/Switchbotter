@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, isMac } from "../api";
 import { LANGS, useI18n, type LangSetting } from "../i18n";
+import { APP_VERSION, checkForUpdate, installUpdate, setAutoCheck, useUpdater } from "../updater";
 import { setWcStyle, useWcStyle, WC_STYLES } from "../windowControls";
-import { Segmented, Toggle } from "./Controls";
+import { Segmented, Spinner, Toggle } from "./Controls";
 import { Icon } from "./Icon";
 import { ControlsView } from "./WindowControls";
 
@@ -34,6 +35,7 @@ export function Settings({
 }: Props) {
   const { t, err, lang, setting, setSetting } = useI18n();
   const wcStyle = useWcStyle();
+  const { state: upd, autoCheck } = useUpdater();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [autostartError, setAutostartError] = useState("");
@@ -53,6 +55,28 @@ export function Settings({
   const perDay = interval ? Math.round((1440 / interval) * statusDeviceCount) : 0;
   const tray = t(isMac ? "common.trayMac" : "common.trayWin");
   const mod = isMac ? "⌘" : "Ctrl+";
+
+  // アップデートの状態を1行で表す
+  const updateStatus = (() => {
+    switch (upd.phase) {
+      case "checking":
+        return t("upd.checking");
+      case "latest":
+        return t("upd.latest");
+      case "available":
+        return t("upd.available", { v: upd.version });
+      case "downloading":
+        return t("upd.downloading", { p: upd.progress === null ? "" : `${Math.round(upd.progress * 100)}%` });
+      case "installing":
+        return t("upd.installing");
+      case "error":
+        return `${t(upd.kind === "check" ? "upd.checkFailed" : "upd.installFailed")}: ${upd.detail}`;
+      default:
+        return "";
+    }
+  })();
+  const updateBusy = upd.phase === "checking" || upd.phase === "downloading" || upd.phase === "installing";
+  const canInstall = upd.phase === "available" || (upd.phase === "error" && upd.kind === "install");
 
   const changeAutostart = async (v: boolean) => {
     setAutostartError("");
@@ -185,6 +209,34 @@ export function Settings({
         <section className="group">
           <div className="group-row">
             <div>
+              <div className="row-title">{t("upd.title", { v: APP_VERSION })}</div>
+              {updateStatus && (
+                <div className={`row-sub${upd.phase === "error" ? " err-text" : ""}`}>{updateStatus}</div>
+              )}
+            </div>
+            {canInstall ? (
+              <button className="primary-btn compact" onClick={installUpdate}>
+                {t("upd.install")}
+              </button>
+            ) : (
+              <button className="pill" disabled={updateBusy} onClick={() => checkForUpdate(true)}>
+                {updateBusy && <Spinner />}
+                {t("upd.check")}
+              </button>
+            )}
+          </div>
+          <div className="group-row">
+            <div>
+              <div className="row-title">{t("upd.auto")}</div>
+              <div className="row-sub">{t("upd.autoSub")}</div>
+            </div>
+            <Toggle checked={autoCheck} onChange={setAutoCheck} label={t("upd.auto")} />
+          </div>
+        </section>
+
+        <section className="group">
+          <div className="group-row">
+            <div>
               <div className="row-title">{t("set.account")}</div>
               <div className="row-sub">{t("set.accountSub")}</div>
             </div>
@@ -200,7 +252,7 @@ export function Settings({
 
         <div className="sheet-footer">
           <span className="muted">
-            Switchbotter 0.3.0 · {t("set.keys", { r: `${mod}R`, f: `${mod}F`, s: `${mod},` })}
+            Switchbotter {APP_VERSION} · {t("set.keys", { r: `${mod}R`, f: `${mod}F`, s: `${mod},` })}
           </span>
           <button className="primary-btn compact" onClick={onClose}>{t("set.done")}</button>
         </div>
