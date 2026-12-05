@@ -305,6 +305,17 @@ html:not(.vibrancy) .sidebar {
   color: var(--text-2);
 }
 
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.section-head h3 {
+  margin: 0 0 0 2px;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -397,6 +408,7 @@ html:not(.vibrancy) .sidebar {
 .cat-appliance { --c: var(--c-appliance); }
 .cat-remote { --c: var(--c-remote); }
 .cat-hub { --c: var(--c-hub); }
+.cat-group { --c: #5856d6; }
 
 .tile-head {
   display: flex;
@@ -1380,6 +1392,147 @@ html.vibrancy .onboarding {
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
+}
+
+/* ---------- グループカード・エディタ ---------- */
+
+.group-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--control-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s;
+}
+
+.group-badge:hover {
+  background: var(--control-hover);
+  color: var(--text);
+}
+
+.group-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.group-editor h2 {
+  margin-bottom: 2px;
+}
+
+.group-picker-field {
+  gap: 6px;
+}
+
+.group-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.group-picker-list {
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--group-bg);
+  border: 1px solid var(--tile-border);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-picker-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.group-picker-cat {
+  padding: 2px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.group-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.group-picker-item:hover {
+  background: var(--control-bg);
+}
+
+.group-picker-item.checked {
+  background: var(--accent-soft);
+}
+
+.group-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1.5px solid var(--text-3);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #fff;
+}
+
+.group-check.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.group-item-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--control-bg);
+  color: var(--c, var(--accent));
+  flex-shrink: 0;
+}
+
+.group-item-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-picker-empty {
+  padding: 20px;
+  text-align: center;
+  border-radius: 10px;
+  background: var(--group-bg);
+  border: 1px dashed var(--separator);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.group-editor-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.5;
 }
 
 /* ---------- 狭いウィンドウ ---------- */

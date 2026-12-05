@@ -1,11 +1,22 @@
 // お気に入り・非表示・並び順の保存（メインウィンドウとクイックパネルで共有）
 import { loadLocal, saveLocal } from "./api";
 
+export interface DeviceGroup {
+  id: string;
+  name: string;
+  deviceIds: string[];
+}
+
+export const GROUP_PREFIX = "grp:";
+export const isGroupId = (id: string) => id.startsWith(GROUP_PREFIX);
+export const createGroupId = () => `${GROUP_PREFIX}${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
 export interface Prefs {
   favorites: string[];
   hidden: string[];
-  /** デバイス・リモコン・シーンの ID を表示順に並べたもの */
+  /** デバイス・リモコン・グループ・シーンの ID を表示順に並べたもの */
   order: string[];
+  groups: DeviceGroup[];
 }
 
 export function loadPrefs(): Prefs {
@@ -13,6 +24,7 @@ export function loadPrefs(): Prefs {
     favorites: loadLocal<string[]>("favorites", []),
     hidden: loadLocal<string[]>("hidden", []),
     order: loadLocal<string[]>("order", []),
+    groups: loadLocal<DeviceGroup[]>("groups", []),
   };
 }
 
@@ -20,6 +32,7 @@ export function savePrefs(p: Prefs) {
   saveLocal("favorites", p.favorites);
   saveLocal("hidden", p.hidden);
   saveLocal("order", p.order);
+  saveLocal("groups", p.groups);
 }
 
 /** 保存された順に並べる。未登録のものは元の順で末尾に置く */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   api,
@@ -24,11 +24,13 @@ import {
   type View,
 } from "../devices";
 import { useI18n } from "../i18n";
-import { applyReorder, CACHE, loadPrefs, savePrefs, sortByOrder, toggleIn, type Prefs } from "../prefs";
+import { applyReorder, CACHE, loadPrefs, savePrefs, sortByOrder, toggleIn, type DeviceGroup, type Prefs } from "../prefs";
 import { startAutoCheck } from "../updater";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { Spinner } from "./Controls";
 import { DeviceCard, type StatusEntry } from "./DeviceCard";
+import { GroupCard, type GroupCommandBuilder } from "./GroupCard";
+import { GroupEditor } from "./GroupEditor";
 import { Icon } from "./Icon";
 import { RemoteCard } from "./RemoteCard";
 import { Settings } from "./Settings";
@@ -73,6 +75,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   const [intervalMin, setIntervalMin] = useState<number>(() => loadLocal("refreshMinutes", 5));
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [groupEditor, setGroupEditor] = useState<{ open: boolean; group: DeviceGroup | null }>({ open: false, group: null });
   const [hintDismissed, setHintDismissed] = useState(() => loadLocal("hintDismissed", false));
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
@@ -96,12 +99,19 @@ export function Home({ onLogout }: { onLogout: () => void }) {
 
   const allDevices = useMemo<DeviceItem[]>(() => (list?.deviceList ?? []).map(toDeviceItem), [list]);
   const allRemotes = useMemo<RemoteItem[]>(() => (list?.infraredRemoteList ?? []).map(toRemoteItem), [list]);
+  const groups = useMemo(() => sortByOrder(prefs.groups, (g) => g.id, prefs.order), [prefs.groups, prefs.order]);
   const allIds = useMemo(
-    () => [...allDevices.map((d) => d.deviceId), ...allRemotes.map((r) => r.deviceId), ...scenes.map((s) => s.sceneId)],
-    [allDevices, allRemotes, scenes],
+    () => [
+      ...allDevices.map((d) => d.deviceId),
+      ...allRemotes.map((r) => r.deviceId),
+      ...prefs.groups.map((g) => g.id),
+      ...scenes.map((s) => s.sceneId),
+    ],
+    [allDevices, allRemotes, prefs.groups, scenes],
   );
   const deviceById = useMemo(() => new Map(allDevices.map((d) => [d.deviceId, d])), [allDevices]);
   const remoteById = useMemo(() => new Map(allRemotes.map((r) => [r.deviceId, r])), [allRemotes]);
+  const groupById = useMemo(() => new Map(prefs.groups.map((g) => [g.id, g])), [prefs.groups]);
   const sceneById = useMemo(() => new Map(scenes.map((s) => [s.sceneId, s])), [scenes]);
 
   const hidden = useMemo(() => new Set(prefs.hidden), [prefs.hidden]);
@@ -289,6 +299,67 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     [afterCommand, pushToast],
   );
 
+  const runGroupCommand = useCallback(
+    async (groupId: string, targets: DeviceItem[], build: GroupCommandBuilder) => {
+      const jobs = targets
+        .map((d) => ({ d, cmd: build(d, statuses[d.deviceId]?.data ?? {}) }))
+        .filter((x): x is { d: DeviceItem; cmd: NonNullable<ReturnType<GroupCommandBuilder>> } => !!x.cmd);
+      if (!jobs.length) return;
+
+      setBusy((b) => {
+        const next = { ...b, [groupId]: true };
+        jobs.forEach(({ d }) => (next[d.deviceId] = true));
+        return next;
+      });
+      let firstError: unknown;
+      try {
+        await Promise.all(
+          jobs.map(async ({ d, cmd }) => {
+            try {
+              await api.sendCommand(d.deviceId, cmd.command, cmd.parameter ?? "default", "command");
+              afterCommand(d.deviceId, cmd.patch, true);
+            } catch (e) {
+              if (firstError === undefined) firstError = e;
+            }
+          }),
+        );
+        if (firstError !== undefined) pushToast(errRef.current(firstError));
+      } finally {
+        setBusy((b) => {
+          const next = { ...b, [groupId]: false };
+          jobs.forEach(({ d }) => (next[d.deviceId] = false));
+          return next;
+        });
+      }
+    },
+    [statuses, afterCommand, pushToast],
+  );
+
+  const saveGroup = useCallback(
+    (g: DeviceGroup) => {
+      updatePrefs((p) => {
+        const exists = p.groups.some((x) => x.id === g.id);
+        return {
+          ...p,
+          groups: exists ? p.groups.map((x) => (x.id === g.id ? g : x)) : [...p.groups, g],
+        };
+      });
+    },
+    [updatePrefs],
+  );
+
+  const deleteGroup = useCallback(
+    (id: string) => {
+      updatePrefs((p) => ({
+        ...p,
+        groups: p.groups.filter((x) => x.id !== id),
+        favorites: p.favorites.filter((x) => x !== id),
+        order: p.order.filter((x) => x !== id),
+      }));
+    },
+    [updatePrefs],
+  );
+
   const runScene = async (scene: Scene) => {
     setBusy((b) => ({ ...b, [scene.sceneId]: true }));
     try {
@@ -360,6 +431,36 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   const menuItems = (id: string): MenuEntry[] => {
     const scene = sceneById.get(id);
     if (scene) return [{ label: t("menu.run"), icon: "play", onSelect: () => runScene(scene) }];
+    const group = groupById.get(id);
+    if (group) {
+      const fav = favorites.has(id);
+      const memberIds = group.deviceIds.filter((did) => {
+        const d = deviceById.get(did);
+        return d && hasStatus(d);
+      });
+      const items: MenuEntry[] = [
+        {
+          label: fav ? t("menu.removeFav") : t("menu.addFav"),
+          icon: "star",
+          onSelect: () => updatePrefs((p) => ({ ...p, favorites: toggleIn(p.favorites, id) })),
+        },
+        {
+          label: t("grp.edit"),
+          icon: "edit",
+          onSelect: () => setGroupEditor({ open: true, group }),
+        },
+      ];
+      if (memberIds.length) {
+        items.push({ label: t("menu.refresh"), icon: "refresh", onSelect: () => refreshStatus(memberIds) });
+      }
+      items.push("separator", {
+        label: t("grp.delete"),
+        icon: "trash",
+        danger: true,
+        onSelect: () => deleteGroup(id),
+      });
+      return items;
+    }
     const device = deviceById.get(id);
     const fav = favorites.has(id);
     const items: MenuEntry[] = [
@@ -390,26 +491,53 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     !q || name.toLowerCase().includes(q) || type.toLowerCase().includes(q);
   const visibleDevices = devices.filter((d) => match(d.deviceName, d.deviceType));
   const visibleRemotes = remotes.filter((r) => match(r.deviceName, r.remoteType));
+  const visibleGroups = groups.filter((g) => match(g.name, ""));
   const visibleScenes = sortedScenes.filter((s) => match(s.sceneName, ""));
 
-  /** お気に入り（デバイスとリモコンを保存順に混ぜて並べる） */
+  /** お気に入り（デバイス・リモコン・グループを保存順に混ぜて並べる） */
   const favoriteIds = useMemo(() => {
-    const ids = [...visibleDevices, ...visibleRemotes].map((x) => x.deviceId).filter((id) => favorites.has(id));
+    const ids = [
+      ...visibleDevices.map((x) => x.deviceId),
+      ...visibleRemotes.map((x) => x.deviceId),
+      ...visibleGroups.map((g) => g.id),
+    ].filter((id) => favorites.has(id));
     return sortByOrder(ids, (id) => id, prefs.order);
-  }, [visibleDevices, visibleRemotes, favorites, prefs.order]);
+  }, [visibleDevices, visibleRemotes, visibleGroups, favorites, prefs.order]);
 
   const counts = useMemo(() => {
     const c: Partial<Record<View, number>> = {
       all: devices.length + remotes.length,
+      group: groups.length,
       scene: scenes.length,
-      favorite: [...devices, ...remotes].filter((x) => favorites.has(x.deviceId)).length,
+      favorite: [
+        ...devices.map((x) => x.deviceId),
+        ...remotes.map((x) => x.deviceId),
+        ...groups.map((g) => g.id),
+      ].filter((id) => favorites.has(id)).length,
     };
     devices.forEach((d) => (c[d.category] = (c[d.category] ?? 0) + 1));
     if (remotes.length) c.remote = remotes.length;
     return c;
-  }, [devices, remotes, scenes, favorites]);
+  }, [devices, remotes, groups, scenes, favorites]);
 
   const renderTile = (id: string) => {
+    const g = groupById.get(id);
+    if (g) {
+      const members = g.deviceIds
+        .map((did) => deviceById.get(did))
+        .filter((d): d is DeviceItem => !!d);
+      return (
+        <GroupCard
+          group={g}
+          members={members}
+          statuses={statuses}
+          busy={!!busy[id]}
+          favorite={favorites.has(id) && view !== "favorite"}
+          onCommand={(targets, build) => runGroupCommand(id, targets, build)}
+          onEdit={() => setGroupEditor({ open: true, group: g })}
+        />
+      );
+    }
     const d = deviceById.get(id);
     if (d) {
       return (
@@ -469,6 +597,19 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     content = <SkeletonGrid />;
   } else if (view === "scene") {
     content = visibleScenes.length ? sceneGrid : <Empty icon="sparkles" text={t("home.noScenes")} />;
+  } else if (view === "group") {
+    content = visibleGroups.length ? (
+      grid(visibleGroups.map((g) => g.id))
+    ) : (
+      <Empty icon="layers" text={q ? t("home.noMatch") : t("home.noGroups")}>
+        {!q && (
+          <button className="primary-btn compact" onClick={() => setGroupEditor({ open: true, group: null })}>
+            <Icon name="plus" size={14} />
+            {t("grp.create")}
+          </button>
+        )}
+      </Empty>
+    );
   } else if (view === "favorite") {
     content = favoriteIds.length ? grid(favoriteIds) : <Empty icon="star" text={t("home.noFavorites")} />;
   } else if (view === "all") {
@@ -497,6 +638,18 @@ export function Home({ onLogout }: { onLogout: () => void }) {
             {grid(favoriteIds)}
           </section>
         )}
+        {visibleGroups.length > 0 && (
+          <section className="section">
+            <div className="section-head">
+              <h3>{t("view.group")}</h3>
+              <button className="pill" onClick={() => setGroupEditor({ open: true, group: null })}>
+                <Icon name="plus" size={13} />
+                {t("grp.create")}
+              </button>
+            </div>
+            {grid(visibleGroups.map((g) => g.id))}
+          </section>
+        )}
         {visibleScenes.length > 0 && (
           <section className="section">
             <h3>{t("view.scene")}</h3>
@@ -509,7 +662,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
             {grid(s.ids)}
           </section>
         ))}
-        {!sections.length && !visibleScenes.length && <Empty icon="search" text={q ? t("home.noMatch") : t("home.noDevices")} />}
+        {!sections.length && !visibleScenes.length && !visibleGroups.length && (
+          <Empty icon="search" text={q ? t("home.noMatch") : t("home.noDevices")} />
+        )}
       </>
     );
   } else {
@@ -530,7 +685,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       <aside className="sidebar">
         <WindowControls placement="left" />
         <nav className="nav">
-          {VIEWS.filter((v) => v.id === "all" || v.id === "favorite" || counts[v.id]).map((v) => (
+          {VIEWS.filter((v) => v.id === "all" || v.id === "favorite" || v.id === "group" || counts[v.id]).map((v) => (
             <button
               key={v.id}
               className={`nav-item${view === v.id ? " active" : ""}`}
@@ -571,6 +726,13 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           </div>
           <button
             className="toolbar-btn"
+            title={t("grp.create")}
+            onClick={() => setGroupEditor({ open: true, group: null })}
+          >
+            <Icon name="plus" size={16} />
+          </button>
+          <button
+            className="toolbar-btn"
             title={t("home.refreshAll", { key: isMac ? "⌘R" : "Ctrl+R" })}
             disabled={loading}
             onClick={loadAll}
@@ -593,6 +755,15 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         ))}
       </div>
 
+      <GroupEditor
+        open={groupEditor.open}
+        group={groupEditor.group}
+        devices={allDevices}
+        onSave={saveGroup}
+        onDelete={deleteGroup}
+        onClose={() => setGroupEditor({ open: false, group: null })}
+      />
+
       <Settings
         open={settingsOpen}
         interval={intervalMin}
@@ -611,13 +782,14 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-function Empty({ text, icon }: { text: string; icon: Parameters<typeof Icon>[0]["name"] }) {
+function Empty({ text, icon, children }: { text: string; icon: Parameters<typeof Icon>[0]["name"]; children?: ReactNode }) {
   return (
     <div className="empty">
       <div className="empty-icon">
         <Icon name={icon} size={26} />
       </div>
       <p>{text}</p>
+      {children}
     </div>
   );
 }

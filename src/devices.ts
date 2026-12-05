@@ -28,7 +28,7 @@ export type Category =
   | "remote"
   | "hub";
 
-export type View = "all" | "favorite" | "scene" | Category;
+export type View = "all" | "favorite" | "group" | "scene" | Category;
 
 export interface DeviceItem extends Device {
   kind: Kind;
@@ -102,6 +102,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
 export const VIEWS: { id: View; icon: IconName }[] = [
   { id: "all", icon: "grid" },
   { id: "favorite", icon: "star" },
+  { id: "group", icon: "layers" },
   { id: "scene", icon: "sparkles" },
   { id: "light", icon: "bulb" },
   { id: "switch", icon: "plug" },
@@ -437,6 +438,12 @@ export const COLOR_PRESETS: Rgb[] = [
   { r: 175, g: 82, b: 222 },  // Purple
   { r: 255, g: 45, b: 85 },   // Pink
 ];
+
+/** グループに含められる操作可能な物理デバイスか */
+export function isGroupableDevice(d: DeviceItem): boolean {
+  if (d.enableCloudService === false) return false;
+  return ["light", "plug", "bot", "humidifier", "fan", "curtain"].includes(d.kind);
+}
 
 /** 一時停止に対応するカーテン */
 export const curtainCanPause = (type: string) => type === "Curtain" || type === "Curtain3";

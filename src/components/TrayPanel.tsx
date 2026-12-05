@@ -43,9 +43,10 @@ import {
   type RemoteItem,
 } from "../devices";
 import { useI18n } from "../i18n";
-import { CACHE, loadPrefs, sortByOrder, type StatusCache } from "../prefs";
+import { CACHE, loadPrefs, sortByOrder, type DeviceGroup, type StatusCache } from "../prefs";
 import { Pill, Slider, Spinner, Toggle } from "./Controls";
 import { LockButton } from "./DeviceCard";
+import { summarizeGroup, type GroupCommandBuilder } from "./GroupCard";
 import { Icon } from "./Icon";
 import { LightControls } from "./LightControls";
 import { remoteSummary } from "./RemoteCard";
@@ -73,10 +74,15 @@ export function TrayPanel() {
     setTimeout(() => setMessage((m) => (m?.text === text ? null : m)), 4000);
   }, []);
 
-  /** お気に入りの状態を取り直す */
+  /** お気に入り（グループメンバー含む）の状態を取り直す */
   const fetchFavorites = useCallback(async (l: DeviceList) => {
-    const favs = new Set(loadPrefs().favorites);
-    const targets = l.deviceList.map(toDeviceItem).filter((d) => favs.has(d.deviceId) && hasStatus(d));
+    const p = loadPrefs();
+    const favs = new Set(p.favorites);
+    const targetIds = new Set<string>(p.favorites);
+    p.groups.forEach((g) => {
+      if (favs.has(g.id)) g.deviceIds.forEach((id) => targetIds.add(id));
+    });
+    const targets = l.deviceList.map(toDeviceItem).filter((d) => targetIds.has(d.deviceId) && hasStatus(d));
     const fetched: Record<string, Status> = {};
     await Promise.all(
       targets.map(async (d) => {
@@ -155,6 +161,31 @@ export function TrayPanel() {
     }
   };
 
+  const runGroup = async (groupId: string, targets: DeviceItem[], build: GroupCommandBuilder) => {
+    const jobs = targets
+      .map((d) => ({ d, cmd: build(d, statuses[d.deviceId] ?? {}) }))
+      .filter((x): x is { d: DeviceItem; cmd: NonNullable<ReturnType<GroupCommandBuilder>> } => !!x.cmd);
+    if (!jobs.length) return;
+    setBusy((b) => ({ ...b, [groupId]: true }));
+    let firstError: unknown;
+    try {
+      await Promise.all(
+        jobs.map(async ({ d, cmd }) => {
+          try {
+            await api.sendCommand(d.deviceId, cmd.command, cmd.parameter ?? "default", "command");
+            if (cmd.patch) setStatuses((s) => ({ ...s, [d.deviceId]: { ...s[d.deviceId], ...cmd.patch } }));
+            if (inTauri) await emit("device-command", { id: d.deviceId, patch: cmd.patch, physical: true } satisfies DeviceCommandEvent);
+          } catch (e) {
+            if (firstError === undefined) firstError = e;
+          }
+        }),
+      );
+      if (firstError !== undefined) flash(err(firstError));
+    } finally {
+      setBusy((b) => ({ ...b, [groupId]: false }));
+    }
+  };
+
   const runScene = async (s: Scene) => {
     setBusy((b) => ({ ...b, [s.sceneId]: true }));
     try {
@@ -167,12 +198,27 @@ export function TrayPanel() {
     }
   };
 
-  // お気に入り（非表示を除き、メインと同じ並び順）
+  // お気に入り（非表示を除き、メインと同じ並び順。グループも含む）
   const hidden = new Set(prefs.hidden);
   const favs = new Set(prefs.favorites);
-  const devices = (list?.deviceList ?? []).map(toDeviceItem).filter((d) => favs.has(d.deviceId) && !hidden.has(d.deviceId));
+  const allDevices = (list?.deviceList ?? []).map(toDeviceItem);
+  const deviceById = new Map(allDevices.map((d) => [d.deviceId, d]));
+  const devices = allDevices.filter((d) => favs.has(d.deviceId) && !hidden.has(d.deviceId));
   const remotes = (list?.infraredRemoteList ?? []).map(toRemoteItem).filter((r) => favs.has(r.deviceId) && !hidden.has(r.deviceId));
-  const items = sortByOrder<DeviceItem | RemoteItem>([...devices, ...remotes], (x) => x.deviceId, prefs.order);
+  const favGroups = prefs.groups.filter((g) => favs.has(g.id));
+  type PanelItem =
+    | { kind: "device"; id: string; item: DeviceItem }
+    | { kind: "remote"; id: string; item: RemoteItem }
+    | { kind: "group"; id: string; item: DeviceGroup };
+  const items = sortByOrder<PanelItem>(
+    [
+      ...devices.map((item) => ({ kind: "device" as const, id: item.deviceId, item })),
+      ...remotes.map((item) => ({ kind: "remote" as const, id: item.deviceId, item })),
+      ...favGroups.map((item) => ({ kind: "group" as const, id: item.id, item })),
+    ],
+    (x) => x.id,
+    prefs.order,
+  );
   const sortedScenes = sortByOrder(scenes, (s) => s.sceneId, prefs.order);
 
   return (
@@ -210,13 +256,27 @@ export function TrayPanel() {
               <h4>{t("view.favorite")}</h4>
               {items.length ? (
                 <div className="qlist">
-                  {items.map((x) =>
-                    "kind" in x ? (
-                      <DeviceRow key={x.deviceId} d={x} s={statuses[x.deviceId] ?? {}} busy={!!busy[x.deviceId]} run={run} />
-                    ) : (
-                      <RemoteRow key={x.deviceId} r={x} busy={!!busy[x.deviceId]} run={run} />
-                    ),
-                  )}
+                  {items.map((x) => {
+                    if (x.kind === "device") {
+                      return <DeviceRow key={x.id} d={x.item} s={statuses[x.id] ?? {}} busy={!!busy[x.id]} run={run} />;
+                    }
+                    if (x.kind === "group") {
+                      const members = x.item.deviceIds
+                        .map((did) => deviceById.get(did))
+                        .filter((d): d is DeviceItem => !!d);
+                      return (
+                        <GroupRow
+                          key={x.id}
+                          g={x.item}
+                          members={members}
+                          statuses={statuses}
+                          busy={!!busy[x.id]}
+                          run={(targets, build) => runGroup(x.id, targets, build)}
+                        />
+                      );
+                    }
+                    return <RemoteRow key={x.id} r={x.item} busy={!!busy[x.id]} run={run} />;
+                  })}
                 </div>
               ) : (
                 <div className="panel-empty small">
@@ -258,7 +318,7 @@ function Row({ icon, cat, on, warn, name, sub, style, onIcon, children, below }:
   below?: ReactNode;
 }) {
   return (
-    <div className={`qrow cat-${cat}${on ? " on" : ""}${warn ? " warn" : ""}`} style={style}>
+    <div className={`qrow ${cat.startsWith("cat-") ? cat : `cat-${cat}`}${on ? " on" : ""}${warn ? " warn" : ""}`} style={style}>
       {onIcon ? (
         <button className="qicon clickable" onClick={onIcon}>
           <Icon name={icon} size={16} />
@@ -384,6 +444,108 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
       sub={busy ? t("panel.sending") : sum.sub || d.deviceType}
       style={rowStyle}
       onIcon={sum.toggleable && !disabled ? () => setPower(!sum.on) : undefined}
+      below={below}
+    >
+      {action}
+    </Row>
+  );
+}
+
+function GroupRow({
+  g,
+  members,
+  statuses,
+  busy,
+  run,
+}: {
+  g: DeviceGroup;
+  members: DeviceItem[];
+  statuses: Record<string, Status>;
+  busy: boolean;
+  run: (targets: DeviceItem[], build: GroupCommandBuilder) => void;
+}) {
+  const { t } = useI18n();
+  const sum = summarizeGroup(members, (id) => statuses[id] ?? {});
+  const disabled = busy || sum.members.length === 0;
+  const toggleable = sum.toggleTargets.length > 0;
+
+  const setPower = (v: boolean) =>
+    run(sum.toggleTargets, (_d, s) => ({
+      command: v ? "turnOn" : "turnOff",
+      parameter: "default",
+      patch: powerPatch(s, v),
+    }));
+
+  let action: ReactNode = null;
+  let below: ReactNode = null;
+  if (toggleable) {
+    action = <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={t("dev.power", { name: g.name })} />;
+  } else if (sum.allCurtains) {
+    action = (
+      <>
+        <Pill icon="up" disabled={disabled} onClick={() => run(sum.curtainMembers, (d) => curtainCommand(d.deviceType, true))} title={t("dev.open")} />
+        <Pill icon="down" disabled={disabled} onClick={() => run(sum.curtainMembers, (d) => curtainCommand(d.deviceType, false))} title={t("dev.close")} />
+      </>
+    );
+  }
+
+  if (sum.lightMembers.length > 0) {
+    below = (
+      <LightControls
+        compact
+        caps={sum.lightCaps}
+        brightness={sum.brightness}
+        colorTemp={sum.colorTemp}
+        rgb={sum.rgb}
+        disabled={disabled}
+        onBrightness={(v) => {
+          const c = brightnessCommand(v);
+          run(sum.lightMembers, () => c);
+        }}
+        onColor={(rgb) => {
+          const c = colorCommand(rgb);
+          const colorLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).color);
+          colorLights.forEach((d) => rememberLightMode(d.deviceId, "color"));
+          run(colorLights, () => c);
+        }}
+        onColorTemp={(k) => {
+          const c = colorTempCommand(k);
+          const tempLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).colorTemp);
+          tempLights.forEach((d) => rememberLightMode(d.deviceId, "temp"));
+          run(tempLights, () => c);
+        }}
+      />
+    );
+  }
+
+  const sub =
+    sum.members.length === 0
+      ? t("grp.noMembers")
+      : sum.allCurtains
+        ? sum.onCount > 0
+          ? t("grp.nOpenOf", { on: sum.onCount, total: sum.totalCount })
+          : t("grp.allClosedCount", { total: sum.totalCount })
+        : toggleable
+          ? sum.onCount === 0
+            ? t("grp.allOffCount", { total: sum.totalCount })
+            : sum.onCount === sum.totalCount
+              ? t("grp.allOnCount", { total: sum.totalCount })
+              : t("grp.nOnOf", { on: sum.onCount, total: sum.totalCount })
+          : t("grp.memberCount", { n: sum.members.length });
+
+  const rowStyle: CSSProperties | undefined = sum.swatch
+    ? ({ "--c": rgbToCss(sum.swatch), "--c-ink": contrastInk(sum.swatch) } as CSSProperties)
+    : undefined;
+
+  return (
+    <Row
+      icon={sum.icon}
+      cat={sum.catClass}
+      on={sum.on}
+      name={g.name}
+      sub={busy ? t("panel.sending") : sub}
+      style={rowStyle}
+      onIcon={toggleable && !disabled ? () => setPower(!sum.on) : undefined}
       below={below}
     >
       {action}
