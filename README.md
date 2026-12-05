@@ -96,8 +96,7 @@ npm run screenshots   # Windows only (PowerShell 7 + Edge or Chrome)
    ```bash
    git push --follow-tags
    ```
-3. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds the Windows and macOS (universal) installers and attaches them to a **draft** release.
-4. Review the draft on GitHub and publish it. Installed apps pick up the update from that point.
+3. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds the Windows and macOS (universal) installers and automatically publishes the release once both builds succeed. Installed apps pick up the update from that point.
 
 #### Auto-update
 
@@ -155,7 +154,7 @@ scripts/
   sync-version.mjs       Copies the version to Cargo.toml (run by npm version)
   screenshots.ps1        Captures the README screenshots
 .github/workflows/
-  release.yml            Builds installers and creates a draft release on tag push
+  release.yml            Builds installers and automatically publishes a release on tag push
 ```
 
 All API requests and signing happen in Rust, so the secret is never exposed to the WebView (JavaScript).

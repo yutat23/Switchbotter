@@ -1,5 +1,5 @@
 # v1.2.3 形式のタグを push すると、Windows / macOS のインストーラーをビルドして
-# GitHub Releases に下書き（draft）として置く。下書きを公開すると、アプリの自動アップデートに配信される。
+# 下書き（draft）に集約し、両方のビルドが成功したら自動で公開してアプリの自動アップデートに配信する。
 #
 # 必要なシークレット（Settings → Secrets and variables → Actions）:
 #   TAURI_SIGNING_PRIVATE_KEY           アップデートの署名鍵（tauri signer generate で作ったもの）
@@ -91,3 +91,15 @@ jobs:
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
+
+  # Windows / macOS の両方が揃ってから下書きを自動公開する
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false --latest --repo "${{ github.repository }}"

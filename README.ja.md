@@ -96,8 +96,7 @@ npm run screenshots   # Windows 専用（PowerShell 7 と Edge または Chrome 
    ```bash
    git push --follow-tags
    ```
-3. [`.github/workflows/release.yml`](.github/workflows/release.yml) が Windows 版と macOS 版（ユニバーサル）のインストーラーをビルドし、**下書き**のリリースに添付します。
-4. GitHub で下書きを確認して公開します。公開した時点から、インストール済みのアプリに更新が配信されます。
+3. [`.github/workflows/release.yml`](.github/workflows/release.yml) が Windows 版と macOS 版（ユニバーサル）のインストーラーをビルドし、両方揃ったら自動でリリースを公開します。公開された時点から、インストール済みのアプリに更新が配信されます。
 
 #### 自動アップデート
 
@@ -155,7 +154,7 @@ scripts/
   sync-version.mjs       バージョンを Cargo.toml に反映する（npm version から実行される）
   screenshots.ps1        README のスクリーンショットを撮影する
 .github/workflows/
-  release.yml            タグの push でインストーラーをビルドし、下書きのリリースを作る
+  release.yml            タグの push でインストーラーをビルドし、リリースを自動公開する
 ```
 
 API 通信と署名はすべて Rust 側で行うため、シークレットが WebView（JavaScript）に渡ることはありません。
