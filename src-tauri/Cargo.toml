@@ -1,6 +1,6 @@
 [package]
 name = "switchbotter"
-version = "0.2.0"
+version = "0.3.0"
 description = "SwitchBot を PC から操作するデスクトップアプリ"
 edition = "2021"
 
