@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 import {
   api,
@@ -14,6 +14,9 @@ import {
 import {
   acParam,
   brightnessCommand,
+  colorCommand,
+  colorTempCommand,
+  contrastInk,
   curtainCanPause,
   curtainCommand,
   curtainHasPosition,
@@ -23,8 +26,15 @@ import {
   hasStatus,
   irKeys,
   KIND_ICON,
+  lightCapabilities,
+  lightSwatchRgb,
+  parseColorTemp,
+  parseRgb,
   powerPatch,
+  rememberLightMode,
   remoteKindOf,
+  resolveLightMode,
+  rgbToCss,
   summarize,
   toDeviceItem,
   toRemoteItem,
@@ -37,6 +47,7 @@ import { CACHE, loadPrefs, sortByOrder, type StatusCache } from "../prefs";
 import { Pill, Slider, Spinner, Toggle } from "./Controls";
 import { LockButton } from "./DeviceCard";
 import { Icon } from "./Icon";
+import { LightControls } from "./LightControls";
 import { remoteSummary } from "./RemoteCard";
 
 /** 状態のキャッシュがこれより古ければ、パネルを開いたときに取り直す */
@@ -233,20 +244,21 @@ export function TrayPanel() {
 
 type RunFn = (id: string, command: string, parameter?: unknown, patch?: Status, physical?: boolean, commandType?: string) => Promise<boolean>;
 
-function Row({ icon, cat, on, warn, name, sub, onIcon, children, below }: {
+function Row({ icon, cat, on, warn, name, sub, style, onIcon, children, below }: {
   icon: Parameters<typeof Icon>[0]["name"];
   cat: string;
   on: boolean;
   warn?: boolean;
   name: string;
   sub: ReactNode;
+  style?: CSSProperties;
   onIcon?: () => void;
   children?: ReactNode;
   /** 2行目に置く操作（カーテンの開き具合など） */
   below?: ReactNode;
 }) {
   return (
-    <div className={`qrow cat-${cat}${on ? " on" : ""}${warn ? " warn" : ""}`}>
+    <div className={`qrow cat-${cat}${on ? " on" : ""}${warn ? " warn" : ""}`} style={style}>
       {onIcon ? (
         <button className="qicon clickable" onClick={onIcon}>
           <Icon name={icon} size={16} />
@@ -277,17 +289,30 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
   let below: ReactNode = null;
   if (sum.toggleable) {
     action = <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={t("dev.power", { name: d.deviceName })} />;
-    // 照明は明るさもスライダーで変えられる（離したときに送信）
+    // 照明は明るさ・色温度・色も操作できる
     if (d.kind === "light") {
+      const caps = lightCapabilities(d.deviceType);
+      const mode = resolveLightMode(d.deviceId, s, caps);
       below = (
-        <Slider
-          value={typeof s.brightness === "number" ? s.brightness : 100}
-          min={1}
-          max={100}
+        <LightControls
+          compact
+          caps={caps}
+          brightness={typeof s.brightness === "number" ? s.brightness : 100}
+          colorTemp={mode === "temp" ? parseColorTemp(s) : null}
+          rgb={caps.color ? parseRgb(s.color) : null}
           disabled={disabled}
-          format={(v) => `${v}%`}
-          onCommit={(v) => {
+          onBrightness={(v) => {
             const c = brightnessCommand(v);
+            run(d.deviceId, c.command, c.parameter, c.patch);
+          }}
+          onColor={(rgb) => {
+            rememberLightMode(d.deviceId, "color");
+            const c = colorCommand(rgb);
+            run(d.deviceId, c.command, c.parameter, c.patch);
+          }}
+          onColorTemp={(k) => {
+            rememberLightMode(d.deviceId, "temp");
+            const c = colorTempCommand(k);
             run(d.deviceId, c.command, c.parameter, c.patch);
           }}
         />
@@ -343,6 +368,12 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
     );
   }
 
+  let rowStyle: CSSProperties | undefined;
+  if (d.kind === "light" && sum.on) {
+    const swatch = lightSwatchRgb(d.deviceId, s, lightCapabilities(d.deviceType));
+    if (swatch) rowStyle = { "--c": rgbToCss(swatch), "--c-ink": contrastInk(swatch) } as CSSProperties;
+  }
+
   return (
     <Row
       icon={icon}
@@ -351,6 +382,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
       warn={sum.warn}
       name={d.deviceName}
       sub={busy ? t("panel.sending") : sum.sub || d.deviceType}
+      style={rowStyle}
       onIcon={sum.toggleable && !disabled ? () => setPower(!sum.on) : undefined}
       below={below}
     >

@@ -116,6 +116,14 @@ const fr: Dict = {
   "dev.confirmUnlock": "Appuyez à nouveau pour déverrouiller",
   "dev.confirmShort": "Confirmer",
 
+  "light.color": "Couleur",
+  "light.temp": "Blanc",
+  "light.warm": "Chaud",
+  "light.neutral": "Neutre",
+  "light.cool": "Jour",
+  "light.custom": "Couleur personnalisée",
+  "light.apply": "Appliquer",
+
   "ac.auto": "Auto",
   "ac.cool": "Froid",
   "ac.dry": "Déshum.",

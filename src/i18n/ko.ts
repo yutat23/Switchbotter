@@ -116,6 +116,14 @@ const ko: Dict = {
   "dev.confirmUnlock": "한 번 더 눌러 잠금 해제",
   "dev.confirmShort": "한 번 더",
 
+  "light.color": "색상",
+  "light.temp": "색온도",
+  "light.warm": "전구색",
+  "light.neutral": "주백색",
+  "light.cool": "주광색",
+  "light.custom": "사용자 지정 색상",
+  "light.apply": "적용",
+
   "ac.auto": "자동",
   "ac.cool": "냉방",
   "ac.dry": "제습",

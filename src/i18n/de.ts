@@ -116,6 +116,14 @@ const de: Dict = {
   "dev.confirmUnlock": "Zum Entriegeln erneut drücken",
   "dev.confirmShort": "Erneut",
 
+  "light.color": "Farbe",
+  "light.temp": "Weiß",
+  "light.warm": "Warm",
+  "light.neutral": "Neutral",
+  "light.cool": "Tageslicht",
+  "light.custom": "Eigene Farbe",
+  "light.apply": "Anwenden",
+
   "ac.auto": "Auto",
   "ac.cool": "Kühlen",
   "ac.dry": "Entfeuchten",

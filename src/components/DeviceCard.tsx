@@ -1,14 +1,24 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Status } from "../api";
 import {
   brightnessCommand,
+  colorCommand,
+  colorTempCommand,
+  contrastInk,
   curtainCanPause,
   curtainCommand,
   curtainHasPosition,
   curtainPositionCommand,
   fmtNum,
   KIND_ICON,
+  lightCapabilities,
+  lightSwatchRgb,
+  parseColorTemp,
+  parseRgb,
   powerPatch,
+  rememberLightMode,
+  resolveLightMode,
+  rgbToCss,
   summarize,
   viewKey,
   type DeviceItem,
@@ -16,6 +26,7 @@ import {
 import { useI18n } from "../i18n";
 import { Pill, Slider, Spinner, Toggle } from "./Controls";
 import { Icon } from "./Icon";
+import { LightControls } from "./LightControls";
 
 export interface StatusEntry {
   data?: Status;
@@ -65,16 +76,28 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
       }
       break;
     case "light": {
+      const caps = lightCapabilities(device.deviceType);
+      const mode = resolveLightMode(device.deviceId, s, caps);
       const b = typeof s.brightness === "number" ? s.brightness : 100;
       controls = (
-        <Slider
-          value={b}
-          min={1}
-          max={100}
+        <LightControls
+          caps={caps}
+          brightness={b}
+          colorTemp={mode === "temp" ? parseColorTemp(s) : null}
+          rgb={caps.color ? parseRgb(s.color) : null}
           disabled={disabled}
-          format={(v) => `${v}%`}
-          onCommit={(v) => {
+          onBrightness={(v) => {
             const c = brightnessCommand(v);
+            onCommand(c.command, c.parameter, c.patch);
+          }}
+          onColor={(rgb) => {
+            rememberLightMode(device.deviceId, "color");
+            const c = colorCommand(rgb);
+            onCommand(c.command, c.parameter, c.patch);
+          }}
+          onColorTemp={(k) => {
+            rememberLightMode(device.deviceId, "temp");
+            const c = colorTempCommand(k);
             onCommand(c.command, c.parameter, c.patch);
           }}
         />
@@ -129,8 +152,19 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
   const battery = typeof s.battery === "number" ? s.battery : undefined;
   const iconName = device.kind === "lock" && !on && s.lockState ? "unlock" : KIND_ICON[device.kind];
 
+  let tileStyle: CSSProperties | undefined;
+  if (device.kind === "light" && on) {
+    const swatch = lightSwatchRgb(device.deviceId, s, lightCapabilities(device.deviceType));
+    if (swatch) {
+      tileStyle = { "--c": rgbToCss(swatch), "--c-ink": contrastInk(swatch) } as CSSProperties;
+    }
+  }
+
   return (
-    <article className={`tile cat-${device.category}${on ? " on" : ""}${sum.warn ? " warn" : ""}${cloudOff ? " dim" : ""}`}>
+    <article
+      className={`tile cat-${device.category}${on ? " on" : ""}${sum.warn ? " warn" : ""}${cloudOff ? " dim" : ""}`}
+      style={tileStyle}
+    >
       <header className="tile-head">
         {sum.toggleable ? (
           <button

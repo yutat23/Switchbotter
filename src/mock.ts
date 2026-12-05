@@ -8,6 +8,8 @@ const devices = {
   deviceList: [
     { deviceId: "L1", deviceName: name("リビング照明", "Living Room Light"), deviceType: "Ceiling Light", enableCloudService: true },
     { deviceId: "L2", deviceName: name("テープライト", "LED Strip"), deviceType: "Strip Light", enableCloudService: true },
+    { deviceId: "L3", deviceName: name("デスク電球 E26", "Desk Bulb E26"), deviceType: "Color Bulb", enableCloudService: true },
+    { deviceId: "L4", deviceName: name("間接照明 E26", "Floor Bulb E26"), deviceType: "Color Bulb", enableCloudService: true },
     { deviceId: "P1", deviceName: name("電気ケトル", "Kettle"), deviceType: "Plug Mini (JP)", enableCloudService: true },
     { deviceId: "B1", deviceName: name("給湯器スイッチ", "Water Heater"), deviceType: "Bot", enableCloudService: true },
     { deviceId: "C1", deviceName: name("寝室カーテン", "Bedroom Curtain"), deviceType: "Curtain3", enableCloudService: true },
@@ -26,8 +28,10 @@ const devices = {
 };
 
 const statuses: Record<string, Record<string, unknown>> = {
-  L1: { power: "on", brightness: 80 },
-  L2: { power: "off", brightness: 40 },
+  L1: { power: "on", brightness: 80, colorTemperature: 4200 },
+  L2: { power: "off", brightness: 40, color: "175:82:222" },
+  L3: { power: "on", brightness: 75, color: "255:149:0", colorTemperature: 0 },
+  L4: { power: "on", brightness: 60, colorTemperature: 2700 },
   P1: { power: "on", weight: 1240, voltage: 100 },
   B1: { power: "off", deviceMode: "pressMode", battery: 88 },
   C1: { slidePosition: 30, moving: false, battery: 64 },
@@ -76,6 +80,25 @@ export async function mockInvoke(cmd: string, args: Record<string, any> = {}): P
       return statuses[args.deviceId] ?? {};
     case "get_scenes":
       return scenes;
+    case "send_command": {
+      const cur = statuses[args.deviceId];
+      if (cur) {
+        if (args.command === "turnOn") cur.power = "on";
+        else if (args.command === "turnOff") cur.power = "off";
+        else if (args.command === "setBrightness") {
+          cur.power = "on";
+          cur.brightness = Number(args.parameter);
+        } else if (args.command === "setColor") {
+          cur.power = "on";
+          cur.color = String(args.parameter);
+          cur.colorTemperature = 0;
+        } else if (args.command === "setColorTemperature") {
+          cur.power = "on";
+          cur.colorTemperature = Number(args.parameter);
+        }
+      }
+      return {};
+    }
     default:
       return {};
   }

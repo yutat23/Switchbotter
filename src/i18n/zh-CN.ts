@@ -116,6 +116,14 @@ const zhCN: Dict = {
   "dev.confirmUnlock": "再按一次开锁",
   "dev.confirmShort": "再按一次",
 
+  "light.color": "颜色",
+  "light.temp": "色温",
+  "light.warm": "暖白",
+  "light.neutral": "中性白",
+  "light.cool": "冷白",
+  "light.custom": "自定义颜色",
+  "light.apply": "应用",
+
   "ac.auto": "自动",
   "ac.cool": "制冷",
   "ac.dry": "除湿",

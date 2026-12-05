@@ -1,4 +1,4 @@
-import type { Device, IrRemote, Status } from "./api";
+import { loadLocal, saveLocal, type Device, type IrRemote, type Status } from "./api";
 import type { IconName } from "./components/Icon";
 import type { MessageKey, TFn } from "./i18n";
 
@@ -155,8 +155,17 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
     }
     case "light": {
       const on = isPowerOn(s);
-      const b = typeof s.brightness === "number" ? ` · ${s.brightness}%` : "";
-      return { on, sub: onOff(on, on ? b : ""), toggleable: true };
+      const parts: string[] = [];
+      if (on) {
+        if (typeof s.brightness === "number") parts.push(`${s.brightness}%`);
+        const caps = lightCapabilities(d.deviceType);
+        const mode = resolveLightMode(d.deviceId, s, caps);
+        if (mode === "temp") {
+          const ct = parseColorTemp(s);
+          if (ct) parts.push(`${ct}K`);
+        }
+      }
+      return { on, sub: onOff(on, parts.length ? ` · ${parts.join(" · ")}` : ""), toggleable: true };
     }
     case "humidifier":
     case "fan": {
@@ -256,6 +265,178 @@ export function curtainCommand(type: string, open: boolean): { command: string; 
 export function brightnessCommand(v: number): { command: string; parameter: unknown; patch: Status } {
   return { command: "setBrightness", parameter: String(v), patch: { brightness: v, power: "on" } };
 }
+
+// ---------- 照明の色・色温度 ----------
+
+export interface LightCaps {
+  brightness: boolean;
+  color: boolean;
+  colorTemp: boolean;
+}
+
+export const COLOR_TEMP_MIN = 2700;
+export const COLOR_TEMP_MAX = 6500;
+
+/** デバイス種別ごとの照明コントロール対応状況 */
+export function lightCapabilities(type: string): LightCaps {
+  const t = type.toLowerCase();
+  if (t.includes("candle")) {
+    return { brightness: true, color: false, colorTemp: false };
+  }
+  if (t.includes("ceiling")) {
+    return { brightness: true, color: false, colorTemp: true };
+  }
+  if (t === "strip light") {
+    return { brightness: true, color: true, colorTemp: false };
+  }
+  return { brightness: true, color: true, colorTemp: true };
+}
+
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+/** SwitchBot API の "R:G:B" 文字列を RGB に変換する */
+export function parseRgb(raw: unknown): Rgb | null {
+  if (typeof raw !== "string") return null;
+  const parts = raw.split(":").map((x) => Number(x.trim()));
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return null;
+  const [r, g, b] = parts.map((n) => Math.round(n));
+  if (r === 0 && g === 0 && b === 0) return null;
+  return { r, g, b };
+}
+
+/** ステータスから有効な色温度（2700〜6500K）を取り出す */
+export function parseColorTemp(s: Status): number | null {
+  const ct = s.colorTemperature;
+  if (typeof ct !== "number" || ct < COLOR_TEMP_MIN || ct > COLOR_TEMP_MAX) return null;
+  return Math.round(ct);
+}
+
+export function rgbToHex({ r, g, b }: Rgb): string {
+  const hex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
+export function hexToRgb(hex: string): Rgb | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+export function rgbToCss({ r, g, b }: Rgb): string {
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** 色温度（2700〜6500K）を UI 表示用の RGB 色へ近似変換する */
+export function kelvinToRgb(k: number): Rgb {
+  const clamped = Math.max(COLOR_TEMP_MIN, Math.min(COLOR_TEMP_MAX, k));
+  const t = (clamped - COLOR_TEMP_MIN) / (COLOR_TEMP_MAX - COLOR_TEMP_MIN);
+  // 2700K: 暖色アンバー (255, 178, 92) → 4600K: 温白色 (255, 236, 210) → 6500K: 昼光色 (212, 232, 255)
+  if (t <= 0.5) {
+    const u = t * 2;
+    return {
+      r: 255,
+      g: Math.round(178 + (236 - 178) * u),
+      b: Math.round(92 + (210 - 92) * u),
+    };
+  }
+  const u = (t - 0.5) * 2;
+  return {
+    r: Math.round(255 + (205 - 255) * u),
+    g: Math.round(236 + (228 - 236) * u),
+    b: Math.round(210 + (255 - 210) * u),
+  };
+}
+
+/** 背景色に対して読みやすい文字色（白 or 濃いグレー）を返す */
+export function contrastInk({ r, g, b }: Rgb): string {
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.74 ? "#1d1d1f" : "#ffffff";
+}
+
+export type LightMode = "color" | "temp";
+
+let lightModesCache: Record<string, LightMode> | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === "lightModes") lightModesCache = null;
+  });
+}
+function loadLightModes(): Record<string, LightMode> {
+  if (!lightModesCache) lightModesCache = loadLocal<Record<string, LightMode>>("lightModes", {});
+  return lightModesCache;
+}
+
+/** 最後に選んだ照明モード（カラー / 色温度）を記録する（API が両方の値を同時に返す機種向け） */
+export function rememberLightMode(deviceId: string, mode: LightMode) {
+  const map = { ...loadLightModes(), [deviceId]: mode };
+  lightModesCache = map;
+  saveLocal("lightModes", map);
+}
+
+/** ステータスと操作履歴から、現在カラーモードか色温度モードかを判定する */
+export function resolveLightMode(deviceId: string, s: Status, caps: LightCaps): LightMode | null {
+  const ct = caps.colorTemp ? parseColorTemp(s) : null;
+  const rgb = caps.color ? parseRgb(s.color) : null;
+  if (ct !== null && !rgb) return "temp";
+  if (rgb && ct === null) return "color";
+  if (ct !== null && rgb) {
+    const hint = loadLightModes()[deviceId];
+    if (hint) return hint;
+    // 両方あり履歴がない場合：255:255:255 でなければカラー優先、白なら色温度優先
+    return rgb.r === 255 && rgb.g === 255 && rgb.b === 255 ? "temp" : "color";
+  }
+  return null;
+}
+
+/** 照明の現在状態から UI 表示用の発光色を求める */
+export function lightSwatchRgb(deviceId: string, s: Status, caps: LightCaps): Rgb | null {
+  const mode = resolveLightMode(deviceId, s, caps);
+  if (mode === "temp") {
+    const ct = parseColorTemp(s);
+    return ct !== null ? kelvinToRgb(ct) : null;
+  }
+  if (mode === "color") return parseRgb(s.color);
+  return null;
+}
+
+/** 照明の色（RGB）を指定するコマンド */
+export function colorCommand(rgb: Rgb): { command: string; parameter: string; patch: Status } {
+  const r = Math.max(0, Math.min(255, Math.round(rgb.r)));
+  const g = Math.max(0, Math.min(255, Math.round(rgb.g)));
+  const b = Math.max(0, Math.min(255, Math.round(rgb.b)));
+  const param = `${r}:${g}:${b}`;
+  return { command: "setColor", parameter: param, patch: { color: param, power: "on" } };
+}
+
+/** 照明の色温度（2700〜6500K）を指定するコマンド */
+export function colorTempCommand(kelvin: number): { command: string; parameter: string; patch: Status } {
+  const k = Math.max(COLOR_TEMP_MIN, Math.min(COLOR_TEMP_MAX, Math.round(kelvin)));
+  return { command: "setColorTemperature", parameter: String(k), patch: { colorTemperature: k, power: "on" } };
+}
+
+export const COLOR_TEMP_PRESETS = [
+  { kelvin: 2700, key: "light.warm" as MessageKey },
+  { kelvin: 4000, key: "light.neutral" as MessageKey },
+  { kelvin: 6500, key: "light.cool" as MessageKey },
+] as const;
+
+export const COLOR_PRESETS: Rgb[] = [
+  { r: 255, g: 59, b: 48 },   // Red
+  { r: 255, g: 149, b: 0 },   // Orange
+  { r: 255, g: 204, b: 0 },   // Yellow
+  { r: 52, g: 199, b: 89 },   // Green
+  { r: 0, g: 199, b: 190 },   // Mint/Teal
+  { r: 50, g: 173, b: 230 },  // Cyan
+  { r: 0, g: 122, b: 255 },   // Blue
+  { r: 88, g: 86, b: 214 },   // Indigo
+  { r: 175, g: 82, b: 222 },  // Purple
+  { r: 255, g: 45, b: 85 },   // Pink
+];
 
 /** 一時停止に対応するカーテン */
 export const curtainCanPause = (type: string) => type === "Curtain" || type === "Curtain3";

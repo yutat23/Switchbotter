@@ -116,6 +116,14 @@ const en: Dict = {
   "dev.confirmUnlock": "Press again to unlock",
   "dev.confirmShort": "Again",
 
+  "light.color": "Color",
+  "light.temp": "White",
+  "light.warm": "Warm",
+  "light.neutral": "Neutral",
+  "light.cool": "Daylight",
+  "light.custom": "Custom color",
+  "light.apply": "Apply",
+
   "ac.auto": "Auto",
   "ac.cool": "Cool",
   "ac.dry": "Dry",

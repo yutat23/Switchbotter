@@ -116,6 +116,14 @@ const zhTW: Dict = {
   "dev.confirmUnlock": "再按一次解鎖",
   "dev.confirmShort": "再按一次",
 
+  "light.color": "顏色",
+  "light.temp": "色溫",
+  "light.warm": "暖白",
+  "light.neutral": "自然白",
+  "light.cool": "冷白",
+  "light.custom": "自訂顏色",
+  "light.apply": "套用",
+
   "ac.auto": "自動",
   "ac.cool": "冷氣",
   "ac.dry": "除濕",

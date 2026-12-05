@@ -418,7 +418,8 @@ html:not(.vibrancy) .sidebar {
 
 .tile.on .tile-icon {
   background: var(--c);
-  color: #fff;
+  color: var(--c-ink, #fff);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 
 .tile-head-right {
@@ -1174,6 +1175,211 @@ html.vibrancy .onboarding {
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* ---------- 照明カラー・色温度コントロール ---------- */
+
+.light-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.light-bar.compact {
+  margin-top: 6px;
+}
+
+.light-swatches {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.swatch {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  transition: transform 0.12s, box-shadow 0.12s;
+  flex-shrink: 0;
+}
+
+.swatch.large {
+  width: 26px;
+  height: 26px;
+}
+
+.swatch:hover:not(:disabled) {
+  transform: scale(1.1);
+}
+
+.swatch.active {
+  box-shadow: 0 0 0 2px var(--tile-on-bg), 0 0 0 3.5px var(--accent);
+}
+
+.swatch:disabled {
+  opacity: 0.45;
+}
+
+.swatch-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  flex-shrink: 0;
+}
+
+.light-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--control-bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+
+.light-picker-btn:hover:not(:disabled),
+.light-picker-btn.open {
+  background: var(--control-hover);
+}
+
+.light-picker-btn:disabled {
+  opacity: 0.45;
+}
+
+.light-popover {
+  position: fixed;
+  z-index: 45;
+  width: 244px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(246, 246, 248, 0.92);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.16);
+  animation: fade 0.12s ease-out;
+}
+
+@media (prefers-color-scheme: dark) {
+  .light-popover {
+    background: rgba(44, 44, 46, 0.94);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  }
+}
+
+.light-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.light-picker-body .segmented {
+  display: flex;
+  width: 100%;
+}
+
+.light-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.temp-slider input[type="range"] {
+  background: linear-gradient(to right, #ffb25c 0%, #ffecd2 50%, #cde4ff 100%);
+}
+
+.temp-presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.temp-preset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--control-bg);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.temp-preset:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.temp-preset.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  justify-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.custom-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--separator);
+}
+
+.color-input-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px 0 4px;
+  border-radius: 7px;
+  background: var(--control-bg);
+  cursor: pointer;
+}
+
+.color-input-wrap input[type="color"] {
+  width: 22px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-input-wrap input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-input-wrap input[type="color"]::-webkit-color-swatch {
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 4px;
+}
+
+.color-hex {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
 }
 
 /* ---------- 狭いウィンドウ ---------- */

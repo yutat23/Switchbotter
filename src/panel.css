@@ -432,7 +432,8 @@ html.mac:not(.vibrancy) .panel {
 
 .qrow.on .qicon {
   background: var(--c);
-  color: #fff;
+  color: var(--c-ink, #fff);
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 
 .qicon.clickable:active {
@@ -485,6 +486,14 @@ html.mac:not(.vibrancy) .panel {
   flex-basis: 100%;
   margin-top: -4px;
   padding-left: 40px;
+}
+
+.light-inline-panel {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--content-bg);
+  border: 1px solid var(--separator);
 }
 
 .qreadout {

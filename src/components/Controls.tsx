@@ -33,14 +33,18 @@ export function Slider({
   value,
   min = 0,
   max = 100,
+  step = 1,
   disabled,
+  className,
   format,
   onCommit,
 }: {
   value: number;
   min?: number;
   max?: number;
+  step?: number;
   disabled?: boolean;
+  className?: string;
   format: (v: number) => string;
   onCommit: (v: number) => void;
 }) {
@@ -60,11 +64,12 @@ export function Slider({
   const style = { "--p": `${((v - min) / (max - min)) * 100}%` } as CSSProperties;
 
   return (
-    <div className="slider-row">
+    <div className={`slider-row${className ? ` ${className}` : ""}`}>
       <input
         type="range"
         min={min}
         max={max}
+        step={step}
         value={v}
         disabled={disabled}
         style={style}

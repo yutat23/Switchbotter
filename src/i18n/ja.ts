@@ -114,6 +114,14 @@ const ja = {
   "dev.confirmUnlock": "もう一度押して解錠",
   "dev.confirmShort": "もう一度",
 
+  "light.color": "カラー",
+  "light.temp": "色温度",
+  "light.warm": "電球色",
+  "light.neutral": "温白色",
+  "light.cool": "昼光色",
+  "light.custom": "カスタムカラー",
+  "light.apply": "適用",
+
   "ac.auto": "自動",
   "ac.cool": "冷房",
   "ac.dry": "除湿",
