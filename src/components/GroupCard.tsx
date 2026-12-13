@@ -16,13 +16,14 @@ import {
   resolveLightMode,
   rgbToCss,
   type DeviceItem,
+  type StatusEntry,
   type LightCaps,
   type Rgb,
 } from "../devices";
 import { useI18n } from "../i18n";
 import type { DeviceGroup } from "../prefs";
-import { Pill, Spinner, Toggle } from "./Controls";
-import type { StatusEntry } from "./DeviceCard";
+import { Pill, Toggle } from "./Controls";
+import { TileHeader, type FavoriteProps } from "./TileHeader";
 import { Icon, type IconName } from "./Icon";
 import { LightControls } from "./LightControls";
 
@@ -137,17 +138,16 @@ export function summarizeGroup(
   };
 }
 
-interface Props {
+interface Props extends FavoriteProps {
   group: DeviceGroup;
   members: DeviceItem[];
   statuses: Record<string, StatusEntry>;
   busy: boolean;
-  favorite?: boolean;
   onCommand: GroupCommandFn;
   onEdit: () => void;
 }
 
-export function GroupCard({ group, members, statuses, busy, favorite, onCommand, onEdit }: Props) {
+export function GroupCard({ group, members, statuses, busy, favorite, onFavorite, onCommand, onEdit }: Props) {
   const { t } = useI18n();
   const sum = summarizeGroup(members, (id) => statuses[id]?.data ?? {});
   const disabled = busy || sum.members.length === 0;
@@ -230,37 +230,23 @@ export function GroupCard({ group, members, statuses, busy, favorite, onCommand,
 
   return (
     <article className={`tile ${sum.catClass}${sum.on ? " on" : ""}${sum.members.length === 0 ? " dim" : ""}`} style={tileStyle}>
-      <header className="tile-head">
-        {toggleable ? (
-          <button
-            className="tile-icon clickable"
-            disabled={disabled}
-            title={sum.on ? t("dev.turnOff") : t("dev.turnOn")}
-            onClick={() => setPower(!sum.on)}
-          >
-            <Icon name={sum.icon} size={20} />
-          </button>
-        ) : (
-          <div className="tile-icon">
-            <Icon name={sum.icon} size={20} />
-          </div>
-        )}
-        <div className="tile-head-right">
-          {busy && <Spinner />}
-          {favorite && <Icon name="star" size={12} className="fav-mark" />}
-          <button type="button" className="group-badge" title={t("grp.edit")} onClick={onEdit}>
-            <Icon name="layers" size={11} />
-            {sum.members.length}
-          </button>
-          {toggleable && (
-            <Toggle checked={sum.on} disabled={disabled} label={t("dev.power", { name: group.name })} onChange={setPower} />
-          )}
-        </div>
-      </header>
-      <div className="tile-name" title={group.name}>
-        {group.name}
-      </div>
-      <div className="tile-sub">{sub}</div>
+      <TileHeader
+        name={group.name}
+        icon={sum.icon}
+        sub={sub}
+        on={sum.on}
+        busy={busy}
+        favorite={favorite}
+        onFavorite={onFavorite}
+        disabled={disabled}
+        onToggle={toggleable ? () => setPower(!sum.on) : undefined}
+      >
+        <button type="button" className="group-badge" title={t("grp.edit")} onClick={onEdit}>
+          <Icon name="layers" size={13} />
+          {sum.members.length}
+        </button>
+        {toggleable && <Toggle checked={sum.on} disabled={disabled} label={t("dev.power", { name: group.name })} onChange={setPower} />}
+      </TileHeader>
       {controls && <div className="tile-controls">{controls}</div>}
     </article>
   );

@@ -401,6 +401,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
       const pos = typeof s.slidePosition === "number" ? s.slidePosition : 0;
       below = (
         <Slider
+          label={t("dev.position")}
           value={100 - pos}
           disabled={disabled}
           format={(v) => t("st.percentOpen", { n: v })}

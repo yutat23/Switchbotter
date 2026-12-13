@@ -31,6 +31,7 @@ export function Toggle({
 /** 指を離したときに値を確定するスライダー */
 export function Slider({
   value,
+  label,
   min = 0,
   max = 100,
   step = 1,
@@ -40,6 +41,7 @@ export function Slider({
   onCommit,
 }: {
   value: number;
+  label: string;
   min?: number;
   max?: number;
   step?: number;
@@ -67,6 +69,8 @@ export function Slider({
     <div className={`slider-row${className ? ` ${className}` : ""}`}>
       <input
         type="range"
+        aria-label={label}
+        aria-valuetext={format(v)}
         min={min}
         max={max}
         step={step}

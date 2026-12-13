@@ -56,7 +56,7 @@ export function applyReorder(order: string[], allIds: string[], next: string[]):
   return full.map((id) => (moved.has(id) ? next[i++] : id));
 }
 
-export const toggleIn = (list: string[], id: string) =>
+export const toggleIn = <T extends string>(list: T[], id: T) =>
   list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
 // ---------- メインウィンドウが書き、クイックパネルが読むキャッシュ ----------

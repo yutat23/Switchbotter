@@ -83,7 +83,7 @@ function Save-Framed([string]$raw, [int]$w, [int]$h, [bool]$dark, [string]$out) 
 }
 
 # ---------- 撮影する画面 ----------
-# ?shot     : 撮影用の表示（ヒントを隠す・エアコン運転中・パネルを実寸に固定）
+# ?shot     : 撮影用の表示（エアコン運転中・パネルを実寸に固定）
 # ?wc=...   : ウィンドウボタンのスタイル
 # #settings : 設定を開いた状態 / #tray : クイックパネル
 # vw はブラウザの幅。ヘッドレスでは狭いウィンドウを作れないため、パネルは広めに撮って切り出す。
@@ -91,6 +91,7 @@ function Save-Framed([string]$raw, [int]$w, [int]$h, [bool]$dark, [string]$out) 
 $shots = @(
   @{ n = 'main';      q = '?shot&wc=original';          w = 1100; h = 720; vw = 1100; dark = $false },
   @{ n = 'main-dark'; q = '?shot&wc=original';          w = 1100; h = 720; vw = 1100; dark = $true },
+  @{ n = 'main-list'; q = '?shot&wc=original&list';     w = 1100; h = 840; vw = 1100; dark = $false },
   @{ n = 'settings';  q = '?shot&wc=original#settings'; w = 1100; h = 820; vw = 1100; dark = $false },
   @{ n = 'panel';     q = '?shot#tray';                 w = 340;  h = 520; vw = 600;  dark = $false }
 )
@@ -129,7 +130,7 @@ try {
         "--window-size=$($s.vw),$($s.h)", '--virtual-time-budget=10000', "--screenshot=$raw")
       if ($s.dark) { $a += '--blink-settings=preferredColorScheme=0' }
       $a += "$base$($s.q)"
-      Start-Process -FilePath $browser -ArgumentList $a -Wait -NoNewWindow
+      Start-Process -FilePath $browser -ArgumentList $a -Wait -WindowStyle Hidden
       if (-not (Test-Path $raw)) { throw "撮影に失敗しました: $lang/$($s.n)" }
 
       Save-Framed $raw $s.w $s.h $s.dark (Join-Path $outDir "$($s.n).png")

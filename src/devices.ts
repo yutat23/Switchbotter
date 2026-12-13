@@ -28,7 +28,7 @@ export type Category =
   | "remote"
   | "hub";
 
-export type View = "all" | "favorite" | "group" | "scene" | Category;
+export type View = "all" | "favorite" | "group" | "scene" | "powered" | "attention" | Category;
 
 export interface DeviceItem extends Device {
   kind: Kind;
@@ -100,10 +100,12 @@ export const KIND_ICON: Record<Kind, IconName> = {
 };
 
 export const VIEWS: { id: View; icon: IconName }[] = [
-  { id: "all", icon: "grid" },
+  { id: "all", icon: "home" },
   { id: "favorite", icon: "star" },
   { id: "group", icon: "layers" },
   { id: "scene", icon: "sparkles" },
+  { id: "powered", icon: "power" },
+  { id: "attention", icon: "alert" },
   { id: "light", icon: "bulb" },
   { id: "switch", icon: "plug" },
   { id: "curtain", icon: "curtain" },
@@ -124,11 +126,27 @@ export const isPowerOn = (s: Status) =>
   s.power === "on" || s.switchStatus === 1 || s.switch1Status === 1;
 
 /** ON/OFF 操作で楽観的に反映する状態 */
-export const powerPatch = (s: Status, on: boolean): Status =>
-  "switchStatus" in s ? { switchStatus: on ? 1 : 0 } : { power: on ? "on" : "off" };
+export function powerPatch(s: Status, on: boolean): Status {
+  if ("switchStatus" in s) return { switchStatus: on ? 1 : 0 };
+  if ("switch1Status" in s) return { switch1Status: on ? 1 : 0 };
+  return { power: on ? "on" : "off" };
+}
+
+export const isLowBattery = (s: Status) => typeof s.battery === "number" && s.battery <= 20;
+
+export function plugWatts(s: Status) {
+  return typeof s.weight === "number" ? s.weight : typeof s.power === "number" ? s.power : undefined;
+}
 
 export const fmtNum = (n: unknown, digits = 1) =>
   typeof n === "number" ? n.toFixed(digits).replace(/\.0$/, "") : "--";
+
+export interface StatusEntry {
+  data?: Status;
+  loading?: boolean;
+  /** Rust から返ったエラー（表示時に翻訳する） */
+  error?: unknown;
+}
 
 export interface Summary {
   /** タイルを点灯表示にするか */
@@ -151,7 +169,7 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
     }
     case "plug": {
       const on = isPowerOn(s);
-      const watt = typeof s.weight === "number" ? s.weight : typeof s.power === "number" ? s.power : undefined;
+      const watt = plugWatts(s);
       return { on, sub: onOff(on, watt !== undefined ? ` · ${fmtNum(watt)} W` : ""), toggleable: true };
     }
     case "light": {
@@ -208,7 +226,7 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
               ? t("st.jammed")
               : "";
       const door = s.doorState === "opened" || s.doorState === "open" ? ` · ${t("st.doorOpen")}` : "";
-      return { on: locked, sub: state + door, toggleable: false, warn: !!s.lockState && !locked };
+      return { on: locked, sub: state + door, toggleable: false, warn: !!door || (!!s.lockState && !locked) };
     }
     case "meter": {
       const co2 = typeof s.CO2 === "number" ? ` · CO₂ ${s.CO2}ppm` : "";

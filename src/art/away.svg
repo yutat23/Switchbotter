@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 68" width="180" height="68">
+  <defs>
+    <linearGradient id="hill"><stop stop-color="#79c8ad" stop-opacity="0"/><stop offset="1" stop-color="#4eb59e"/></linearGradient>
+  </defs>
+  <path fill="#ecfffa" d="M87 22q1-5 6-4c3-8 13-6 14 0q5-1 7 4zm59-8q2-3 6-3c2-5 10-5 12 0q4-1 6 3z"/>
+  <path fill="#83d2bf" d="M48 68q48-2 74-19 32-19 58-17v36z"/>
+  <path fill="url(#hill)" d="M12 68q53-30 119-13 24 6 49-4v17z"/>
+  <ellipse fill="#41a792" cx="165" cy="40" rx="8" ry="18"/>
+  <ellipse fill="#58b99c" cx="105" cy="43" rx="6" ry="12"/>
+  <path stroke="#238975" stroke-width="2" stroke-linecap="round" d="M165 41v20m-60-17v14"/>
+  <path fill="#fffaf0" d="m117 40 12-13 13 13v17h-25z"/>
+  <path fill="#c5e5df" d="M141 40h14v17h-14z"/>
+  <path fill="#318987" d="M147 25h5v12h-5zM113 41l16-17h16l15 17h-19l-12-13-12 13z"/>
+  <path fill="#266f73" d="M126 46h6v11h-6zM146 45h5v6h-5z"/>
+  <circle fill="#f1ad55" cx="129" cy="38" r="3"/>
+  <path fill="#409f89" d="M65 68q38-21 85-11 16 3 30-3v14z"/>
+  <path fill="#238475" d="M114 68q29 0 66-19v19z"/>
+</svg>

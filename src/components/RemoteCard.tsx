@@ -2,13 +2,12 @@ import { useEffect, useState } from "react";
 import { loadLocal, saveLocal } from "../api";
 import { AC_FANS, AC_MODES, acParam, DEFAULT_AC, irKeys, remoteKindOf, type AcState, type RemoteItem } from "../devices";
 import { useI18n, type TFn } from "../i18n";
-import { Pill, Segmented, Spinner } from "./Controls";
-import { Icon } from "./Icon";
+import { Pill, Segmented, Toggle } from "./Controls";
+import { TileHeader, type FavoriteProps } from "./TileHeader";
 
-interface Props {
+interface Props extends FavoriteProps {
   remote: RemoteItem;
   busy: boolean;
-  favorite?: boolean;
   /** 成功したら true を返す */
   onCommand: (command: string, parameter?: unknown, commandType?: string) => Promise<boolean>;
 }
@@ -16,7 +15,7 @@ interface Props {
 /**
  * 赤外線リモコン。赤外線は状態を取得できないため、最後に送った状態をローカルに記憶して表示する。
  */
-export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
+export function RemoteCard({ remote, busy, favorite, onFavorite, onCommand }: Props) {
   const { t } = useI18n();
   const kind = remoteKindOf(remote.remoteType);
   const keys = irKeys(remote.deviceId);
@@ -62,9 +61,16 @@ export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
             <span className="stepper-value">{ac.temp}<small>℃</small></span>
             <Pill icon="plus" disabled={busy || ac.temp >= 30} onClick={() => sendAc({ ...ac, temp: ac.temp + 1 })} title={t("ac.tempUp")} />
           </div>
-          <Pill icon="power" tone={ac.on ? "accent" : undefined} disabled={busy} onClick={() => sendAc({ ...ac, on: !ac.on })}>
-            {ac.on ? t("ac.stop") : t("ac.run")}
-          </Pill>
+          <label className="ac-fan">
+            {t("ac.fanLabel")}
+            <select
+              value={ac.fan}
+              disabled={busy}
+              onChange={(e) => sendAc({ ...ac, fan: Number(e.target.value) })}
+            >
+              {AC_FANS.map((f) => <option key={f.value} value={f.value}>{t(f.key)}</option>)}
+            </select>
+          </label>
         </div>
         <Segmented
           options={AC_MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
@@ -72,15 +78,6 @@ export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
           disabled={busy}
           onChange={(mode) => sendAc({ ...ac, mode })}
         />
-        <div className="ac-fan">
-          <span className="label">{t("ac.fanLabel")}</span>
-          <Segmented
-            options={AC_FANS.map((f) => ({ value: f.value, label: t(f.key) }))}
-            value={ac.fan}
-            disabled={busy}
-            onChange={(fan) => sendAc({ ...ac, fan })}
-          />
-        </div>
       </>
     );
   } else if (kind === "diy") {
@@ -131,18 +128,20 @@ export function RemoteCard({ remote, busy, favorite, onCommand }: Props) {
 
   return (
     <article className={`tile cat-remote${isOn ? " on" : ""}`}>
-      <header className="tile-head">
-        <div className="tile-icon">
-          <Icon name="remote" size={20} />
-        </div>
-        <div className="tile-head-right">
-          {busy && <Spinner />}
-          {favorite && <Icon name="star" size={12} className="fav-mark" />}
-          <span className="badge">{remote.remoteType}</span>
-        </div>
-      </header>
-      <div className="tile-name" title={remote.deviceName}>{remote.deviceName}</div>
-      <div className="tile-sub">{remoteSummary(remote, on, ac, t)}</div>
+      <TileHeader
+        name={remote.deviceName}
+        type={remote.remoteType}
+        icon={kind === "ac" ? (ac.mode === 2 ? "snow" : ac.mode === 5 ? "sun" : "fan") : "remote"}
+        sub={remoteSummary(remote, on, ac, t)}
+        busy={busy}
+        favorite={favorite}
+        onFavorite={onFavorite}
+      >
+        {kind === "ac" ? (
+          <Toggle checked={ac.on} disabled={busy} label={t("ac.power", { name: remote.deviceName })}
+            onChange={(on) => sendAc({ ...ac, on })} />
+        ) : <span className="badge">{remote.remoteType}</span>}
+      </TileHeader>
       <div className="tile-controls">{controls}</div>
     </article>
   );

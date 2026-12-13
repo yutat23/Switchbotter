@@ -1,115 +1,102 @@
 import type { Status } from "../api";
-import { fmtNum, summarize, viewKey, type Category, type DeviceItem } from "../devices";
-import { useI18n } from "../i18n";
+import { fmtNum, hasStatus, plugWatts, summarize, viewKey, type Category, type DeviceItem, type StatusEntry, type Summary } from "../devices";
+import { useI18n, type TFn } from "../i18n";
 import { Icon, type IconName } from "./Icon";
 
-interface Chip {
-  cat: Category;
-  icon: IconName;
-  label: string;
-  value: string;
-  warn?: boolean;
+const categories = [
+  ["climate", "thermo"],
+  ["light", "bulb"],
+  ["switch", "plug"],
+  ["lock", "lock"],
+  ["curtain", "curtain"],
+  ["sensor", "sensor"],
+] as const satisfies readonly (readonly [Category, IconName])[];
+
+interface Reading {
+  d: DeviceItem;
+  s: Status;
+  summary: Summary;
 }
 
-/** Apple Home 風の状態サマリー（「すべて」画面の上部） */
+function valueFor(cat: Category, items: Reading[], t: TFn): string {
+  const on = items.filter(({ summary }) => summary.on);
+  switch (cat) {
+    case "climate": {
+      const temps = items.map(({ s }) => s.temperature).filter(Number.isFinite);
+      if (!temps.length) return "—";
+      const min = Math.min(...temps);
+      const max = Math.max(...temps);
+      if (items.length === 1 && typeof items[0].s.humidity === "number") {
+        return `${fmtNum(min)}℃ · ${fmtNum(items[0].s.humidity, 0)}%`;
+      }
+      return min === max ? `${fmtNum(min)}℃` : `${fmtNum(min)}–${fmtNum(max)}℃`;
+    }
+    case "light":
+    case "switch": {
+      if (!on.length) return t("chip.allOff");
+      const watts = on.reduce((n, { d, s }) => n + (d.kind === "plug" ? plugWatts(s) ?? 0 : 0), 0);
+      return t("chip.nOn", { n: on.length }) + (watts ? ` · ${fmtNum(watts, 0)} W` : "");
+    }
+    case "lock": {
+      if (items.some(({ s }) => s.lockState === "jammed")) return t("st.jammed");
+      if (items.some(({ s }) => s.doorState === "opened" || s.doorState === "open")) return t("st.doorOpen");
+      if (items.some(({ s }) => !["locked", "unlocked"].includes(s.lockState))) return "—";
+      return on.length === items.length ? t("chip.allLocked") : t("chip.nUnlocked", { n: items.length - on.length });
+    }
+    case "curtain":
+      if (items.some(({ s }) => typeof s.slidePosition !== "number")) return "—";
+      return on.length ? t("chip.nOpen", { n: on.length }) : t("chip.allClosed");
+    case "sensor": {
+      const n = items.filter(({ summary }) => summary.warn).length;
+      return n ? t("chip.nAlerts", { n }) : t("chip.noAlerts");
+    }
+    default:
+      return "—";
+  }
+}
+
+/** 読み込み中も並びを固定し、取得失敗時は前回値から「すべて施錠」等を推定しない。 */
 export function SummaryChips({
   devices,
   statuses,
   onSelect,
 }: {
   devices: DeviceItem[];
-  statuses: Record<string, { data?: Status } | undefined>;
+  statuses: Record<string, StatusEntry>;
   onSelect: (cat: Category) => void;
 }) {
   const { t } = useI18n();
-  const withStatus = devices
-    .map((d) => ({ d, s: statuses[d.deviceId]?.data }))
-    .filter((x): x is { d: DeviceItem; s: Status } => !!x.s);
-  const of = (k: DeviceItem["kind"] | DeviceItem["kind"][]) =>
-    withStatus.filter(({ d }) => (Array.isArray(k) ? k.includes(d.kind) : d.kind === k));
-  const sum = (d: DeviceItem, s: Status) => summarize(d, s, t);
-
-  const chips: Chip[] = [];
-
-  const meters = of("meter").filter(({ s }) => typeof s.temperature === "number");
-  if (meters.length) {
-    const temps = meters.map(({ s }) => s.temperature as number);
-    const min = Math.min(...temps);
-    const max = Math.max(...temps);
-    chips.push({
-      cat: "climate",
-      icon: "thermo",
-      label: t(viewKey("climate")),
-      value:
-        meters.length === 1
-          ? `${fmtNum(min)}℃ · ${fmtNum(meters[0].s.humidity, 0)}%`
-          : min === max
-            ? `${fmtNum(min)}℃`
-            : `${fmtNum(min)}〜${fmtNum(max)}℃`,
+  const chips = categories.flatMap(([cat, icon]) => {
+    const targets = devices.filter((d) => {
+      if (d.category !== cat || !hasStatus(d)) return false;
+      const entry = statuses[d.deviceId];
+      return d.kind !== "bot" || !entry?.data || entry.error != null || entry.data.deviceMode === "switchMode";
     });
-  }
-
-  const lights = of("light");
-  if (lights.length) {
-    const on = lights.filter(({ d, s }) => sum(d, s).on).length;
-    chips.push({ cat: "light", icon: "bulb", label: t(viewKey("light")), value: on ? t("chip.nOn", { n: on }) : t("chip.allOff") });
-  }
-
-  const plugs = of(["plug", "bot"]).filter(({ d, s }) => sum(d, s).toggleable);
-  if (plugs.length) {
-    const on = plugs.filter(({ d, s }) => sum(d, s).on);
-    const watt = on.reduce((acc, { s }) => acc + (typeof s.weight === "number" ? s.weight : 0), 0);
-    chips.push({
-      cat: "switch",
-      icon: "plug",
-      label: t("chip.switch"),
-      value: on.length ? `${t("chip.nOn", { n: on.length })}${watt ? ` · ${fmtNum(watt, 0)}W` : ""}` : t("chip.allOff"),
-    });
-  }
-
-  const locks = of("lock");
-  if (locks.length) {
-    const open = locks.filter(({ s }) => s.lockState !== "locked").length;
-    chips.push({
-      cat: "lock",
-      icon: "lock",
-      label: t(viewKey("lock")),
-      value: open ? t("chip.nUnlocked", { n: open }) : t("chip.allLocked"),
-      warn: open > 0,
-    });
-  }
-
-  const curtains = of("curtain");
-  if (curtains.length) {
-    const open = curtains.filter(({ d, s }) => sum(d, s).on).length;
-    chips.push({ cat: "curtain", icon: "curtain", label: t(viewKey("curtain")), value: open ? t("chip.nOpen", { n: open }) : t("chip.allClosed") });
-  }
-
-  const sensors = of("sensor");
-  if (sensors.length) {
-    const alerts = sensors.filter(({ d, s }) => sum(d, s).warn).length;
-    chips.push({
-      cat: "sensor",
-      icon: "sensor",
-      label: t(viewKey("sensor")),
-      value: alerts ? t("chip.nAlerts", { n: alerts }) : t("chip.noAlerts"),
-      warn: alerts > 0,
-    });
-  }
+    if (!targets.length) return [];
+    const failed = targets.some((d) => statuses[d.deviceId]?.error != null);
+    const readings: Reading[] = [];
+    for (const d of targets) {
+      const entry = statuses[d.deviceId];
+      if (entry?.data && entry.error == null) readings.push({ d, s: entry.data, summary: summarize(d, entry.data, t) });
+    }
+    const warn = failed || readings.some(({ summary }) => summary.warn);
+    const label = t(cat === "switch" ? "chip.switch" : viewKey(cat));
+    const value = failed ? t("home.unavailable") : readings.length < targets.length ? "…" : valueFor(cat, readings, t);
+    return [{ cat, icon, label, value, warn }];
+  });
 
   if (!chips.length) return null;
-
   return (
     <div className="chips">
       {chips.map((c) => (
-        <button key={c.cat} className={`chip cat-${c.cat}${c.warn ? " warn" : ""}`} onClick={() => onSelect(c.cat)}>
-          <span className="chip-icon">
-            <Icon name={c.icon} size={14} />
-          </span>
-          <span className="chip-text">
-            <span className="chip-label">{c.label}</span>
-            <span className="chip-value">{c.value}</span>
-          </span>
+        <button
+          key={c.cat}
+          className={`chip cat-${c.cat}${c.warn ? " warn" : ""}`}
+          title={`${c.label} · ${c.value}`}
+          onClick={() => onSelect(c.cat)}
+        >
+          <span className="chip-label"><Icon name={c.icon} size={16} />{c.label}</span>
+          <span className="chip-value">{c.value}</span>
         </button>
       ))}
     </div>

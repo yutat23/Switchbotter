@@ -55,9 +55,8 @@ try {
   if (localStorage.getItem("favorites") == null) {
     localStorage.setItem("favorites", JSON.stringify(["L1", "P1", "K1", "C1", "M1", "I1"]));
   }
-  // スクリーンショット用（?shot）：ヒントを隠し、エアコンを運転中にしておく
+  // スクリーンショット用（?shot）：エアコンを運転中にしておく
   if (new URLSearchParams(location.search).has("shot")) {
-    localStorage.setItem("hintDismissed", "true");
     localStorage.setItem("ir:I1:ac", JSON.stringify({ on: true, temp: 26, mode: 2, fan: 1 }));
     // ヘッドレスブラウザは狭いウィンドウを作れないため、パネルは実寸に固定して撮る
     if (location.hash === "#tray") document.body.style.cssText += "width:340px;height:520px;";

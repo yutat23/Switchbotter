@@ -10,11 +10,13 @@ import {
   curtainHasPosition,
   curtainPositionCommand,
   fmtNum,
+  isLowBattery,
   KIND_ICON,
   lightCapabilities,
   lightSwatchRgb,
   parseColorTemp,
   parseRgb,
+  plugWatts,
   powerPatch,
   rememberLightMode,
   resolveLightMode,
@@ -22,18 +24,13 @@ import {
   summarize,
   viewKey,
   type DeviceItem,
+  type StatusEntry,
 } from "../devices";
 import { useI18n } from "../i18n";
-import { Pill, Slider, Spinner, Toggle } from "./Controls";
+import { Pill, Slider, Toggle } from "./Controls";
 import { Icon } from "./Icon";
 import { LightControls } from "./LightControls";
-
-export interface StatusEntry {
-  data?: Status;
-  loading?: boolean;
-  /** Rust から返ったエラー（表示時に翻訳する） */
-  error?: unknown;
-}
+import { TileHeader, type FavoriteProps } from "./TileHeader";
 
 /** コマンド送信。patch は成功時に楽観的に反映するステータス */
 export type CommandFn = (
@@ -43,21 +40,22 @@ export type CommandFn = (
   commandType?: string,
 ) => void;
 
-interface Props {
+interface Props extends FavoriteProps {
   device: DeviceItem;
   entry?: StatusEntry;
   busy: boolean;
-  favorite?: boolean;
+  onRetry: () => void;
   onCommand: CommandFn;
 }
 
-export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) {
+export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry, onCommand }: Props) {
   const { t, err } = useI18n();
   const s: Status = entry?.data ?? {};
   const cloudOff = device.enableCloudService === false;
-  const disabled = busy || cloudOff;
+  const disabled = busy || cloudOff || (!entry?.data && !!entry?.loading);
   const sum = summarize(device, s, t);
-  const on = sum.on;
+  const failed = entry?.error != null;
+  const on = sum.on && !failed && !!entry?.data && !cloudOff;
 
   const setPower = (v: boolean) => onCommand(v ? "turnOn" : "turnOff", "default", powerPatch(s, v));
 
@@ -75,6 +73,19 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
         );
       }
       break;
+    case "plug": {
+      const watts = plugWatts(s);
+      if (watts !== undefined && on) {
+        sub = t("st.on");
+        readout = (
+          <div className="readout power-readout">
+            <Icon name="bolt" size={21} />
+            {fmtNum(watts)}<small>W</small>
+          </div>
+        );
+      } else if (watts !== undefined) sub = t("st.off");
+      break;
+    }
     case "light": {
       const caps = lightCapabilities(device.deviceType);
       const mode = resolveLightMode(device.deviceId, s, caps);
@@ -115,7 +126,7 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
         <div className="readout">
           {fmtNum(s.temperature)}
           <small>℃</small>
-          <span className="readout-sub">{fmtNum(s.humidity, 0)}%</span>
+          <span className="readout-sub"><Icon name="drop" size={16} />{fmtNum(s.humidity, 0)}%</span>
         </div>
       );
       sub = typeof s.CO2 === "number" ? `CO₂ ${s.CO2} ppm` : t(viewKey("climate"));
@@ -145,12 +156,19 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
     }
   }
 
-  if (cloudOff) sub = t("st.cloudOff");
-  if (entry?.error) sub = <span className="err">{err(entry.error)}</span>;
-  if (!entry?.data && entry?.loading && !cloudOff) sub = <span className="skeleton-line" />;
+  if (cloudOff || failed || (!entry?.data && entry?.loading)) {
+    readout = null;
+    if (cloudOff) sub = t("st.cloudOff");
+    else if (failed) {
+      sub = <span className="err">{err(entry.error)}</span>;
+      controls = (
+        <Pill icon="refresh" onClick={onRetry} disabled={entry.loading}>{t("upd.retry")}</Pill>
+      );
+    } else sub = <span className="skeleton-line" />;
+  }
 
   const battery = typeof s.battery === "number" ? s.battery : undefined;
-  const iconName = device.kind === "lock" && !on && s.lockState ? "unlock" : KIND_ICON[device.kind];
+  const iconName = device.kind === "lock" && !failed && !on && s.lockState ? "unlock" : KIND_ICON[device.kind];
 
   let tileStyle: CSSProperties | undefined;
   if (device.kind === "light" && on) {
@@ -165,39 +183,28 @@ export function DeviceCard({ device, entry, busy, favorite, onCommand }: Props) 
       className={`tile cat-${device.category}${on ? " on" : ""}${sum.warn ? " warn" : ""}${cloudOff ? " dim" : ""}`}
       style={tileStyle}
     >
-      <header className="tile-head">
-        {sum.toggleable ? (
-          <button
-            className="tile-icon clickable"
-            disabled={disabled}
-            title={on ? t("dev.turnOff") : t("dev.turnOn")}
-            onClick={() => setPower(!on)}
-          >
-            <Icon name={iconName} size={20} />
-          </button>
-        ) : (
-          <div className="tile-icon">
-            <Icon name={iconName} size={20} />
-          </div>
+      <TileHeader
+        name={device.deviceName}
+        type={device.deviceType}
+        icon={iconName}
+        sub={sub}
+        on={on}
+        busy={busy || (entry?.loading && !!entry.data)}
+        favorite={favorite}
+        onFavorite={onFavorite}
+        disabled={disabled}
+        onToggle={sum.toggleable && !failed ? () => setPower(!on) : undefined}
+      >
+        {battery !== undefined && (
+          <span className={`battery${isLowBattery(s) ? " low" : ""}`} title={t("dev.battery")}>
+            <Icon name="battery" size={15} />{battery}%
+          </span>
         )}
-        <div className="tile-head-right">
-          {(busy || (entry?.loading && entry?.data)) && <Spinner />}
-          {favorite && <Icon name="star" size={12} className="fav-mark" />}
-          {battery !== undefined && (
-            <span className={`battery${battery <= 20 ? " low" : ""}`} title={t("dev.battery")}>
-              {battery}%
-            </span>
-          )}
-          {sum.toggleable && (
-            <Toggle checked={on} disabled={disabled} label={t("dev.power", { name: device.deviceName })} onChange={setPower} />
-          )}
-        </div>
-      </header>
+        {sum.toggleable && !failed && (
+          <Toggle checked={on} disabled={disabled} label={t("dev.power", { name: device.deviceName })} onChange={setPower} />
+        )}
+      </TileHeader>
       {readout}
-      <div className="tile-name" title={`${device.deviceName} (${device.deviceType})`}>
-        {device.deviceName}
-      </div>
-      <div className="tile-sub">{sub}</div>
       {controls && <div className="tile-controls">{controls}</div>}
     </article>
   );
@@ -240,6 +247,7 @@ function CurtainControls({
     <>
       {openClose}
       <Slider
+        label={t("dev.position")}
         value={100 - pos}
         disabled={disabled}
         format={(v) => t("st.percentOpen", { n: v })}

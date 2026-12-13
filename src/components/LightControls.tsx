@@ -53,7 +53,7 @@ export function LightControls({
 
   return (
     <>
-      <Slider value={brightness} min={1} max={100} disabled={disabled} format={(v) => `${v}%`} onCommit={onBrightness} />
+      <Slider label={t("light.brightness")} value={brightness} min={1} max={100} disabled={disabled} format={(v) => `${v}%`} onCommit={onBrightness} />
 
       {hasTint && (
         <div className={`light-bar${compact ? " compact" : ""}`} data-no-dnd>
@@ -275,6 +275,7 @@ function LightPickerBody({
         <div className="light-section">
           <Slider
             className="temp-slider"
+            label={t("light.temp")}
             value={colorTemp ?? 4000}
             min={COLOR_TEMP_MIN}
             max={COLOR_TEMP_MAX}

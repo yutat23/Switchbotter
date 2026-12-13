@@ -11,7 +11,7 @@ import { arrayMove, rectSortingStrategy, SortableContext, useSortable } from "@d
 import { CSS } from "@dnd-kit/utilities";
 
 /** ボタンやスライダーの上で押したときはドラッグを始めない */
-const INTERACTIVE = "button, input, select, textarea, a, [data-no-dnd]";
+const INTERACTIVE = "button:not(.scene), input, select, textarea, a, [data-no-dnd]";
 
 class TilePointerSensor extends PointerSensor {
   static activators = [
@@ -30,13 +30,11 @@ interface Props {
   renderItem: (id: string) => ReactNode;
   onReorder: (ids: string[]) => void;
   onContextMenu?: (id: string, e: MouseEvent) => void;
-  /** 2列分の幅を使うアイテム */
-  wideIds?: Set<string>;
   className?: string;
 }
 
 /** ドラッグ＆ドロップで並べ替えられるグリッド */
-export function SortableGrid({ ids, renderItem, onReorder, onContextMenu, wideIds, className = "grid" }: Props) {
+export function SortableGrid({ ids, renderItem, onReorder, onContextMenu, className = "grid" }: Props) {
   const sensors = useSensors(useSensor(TilePointerSensor, { activationConstraint: { distance: 6 } }));
   const [active, setActive] = useState<string | null>(null);
 
@@ -60,7 +58,7 @@ export function SortableGrid({ ids, renderItem, onReorder, onContextMenu, wideId
       <SortableContext items={ids} strategy={rectSortingStrategy}>
         <div className={`${className}${active ? " sorting" : ""}`}>
           {ids.map((id) => (
-            <SortableItem key={id} id={id} wide={wideIds?.has(id)} onContextMenu={onContextMenu}>
+            <SortableItem key={id} id={id} onContextMenu={onContextMenu}>
               {renderItem(id)}
             </SortableItem>
           ))}
@@ -72,12 +70,10 @@ export function SortableGrid({ ids, renderItem, onReorder, onContextMenu, wideId
 
 function SortableItem({
   id,
-  wide,
   onContextMenu,
   children,
 }: {
   id: string;
-  wide?: boolean;
   onContextMenu?: (id: string, e: MouseEvent) => void;
   children: ReactNode;
 }) {
@@ -85,7 +81,7 @@ function SortableItem({
   return (
     <div
       ref={setNodeRef}
-      className={`sortable${wide ? " wide" : ""}${isDragging ? " dragging" : ""}`}
+      className={`sortable${isDragging ? " dragging" : ""}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       onContextMenu={onContextMenu ? (e) => onContextMenu(id, e) : undefined}
       {...listeners}

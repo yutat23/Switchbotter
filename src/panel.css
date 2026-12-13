@@ -16,11 +16,6 @@
   transform: scale(0.92);
 }
 
-.fav-mark {
-  color: #ffcc00;
-  fill: #ffcc00;
-}
-
 .err-text {
   color: var(--danger);
 }
@@ -42,97 +37,71 @@
 
 .chips {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
+  padding: 10px 4px;
+  background: var(--tile-bg);
+  border-radius: 15px;
+  border: 1px solid var(--tile-border);
+  box-shadow: var(--tile-shadow);
 }
 
 .chip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 14px 0 6px;
-  border: 1px solid var(--tile-border);
-  border-radius: 20px;
-  background: var(--tile-bg);
-  box-shadow: var(--tile-shadow);
-  text-align: left;
-  transition: background 0.15s;
-}
-
-.chip:hover {
-  background: var(--tile-on-bg);
-}
-
-.chip-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--c);
-  color: #fff;
-}
-
-.chip.warn .chip-icon {
-  background: var(--c-climate);
-}
-
-.chip-text {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  line-height: 1.25;
+  gap: 5px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 4px clamp(8px, 1.2vw, 22px);
+  border: 0;
+  border-left: 1px solid var(--separator);
+  background: transparent;
+  text-align: left;
 }
 
+.chip:first-child { border: 0; }
+.chip:hover { background: var(--control-bg); }
+
 .chip-label {
-  font-size: 11px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-2);
 }
 
+.chip-label svg {
+  color: var(--c);
+  stroke-width: 2.2;
+}
+
 .chip-value {
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.15px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.chip.warn .chip-value {
-  color: var(--c-climate);
+.chip.warn .chip-value, .chip.warn svg {
+  color: var(--alert);
 }
 
-/* ---------- ヒント ---------- */
+@media (max-width: 1000px) {
+  .chips {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 8px;
+  }
 
-.hint {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 22px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.hint svg {
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.hint span {
-  flex: 1;
-}
-
-.hint-close {
-  height: 24px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 500;
+  .chip:nth-child(3n + 1) { border-left: none; }
+  .chip {
+    padding-block: 0;
+  }
 }
 
 /* ---------- 空表示・スケルトン ---------- */
