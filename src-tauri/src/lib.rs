@@ -1,17 +1,19 @@
 mod credentials;
 mod error;
+mod history;
 mod switchbot;
 
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Mutex, OnceLock,
     },
     time::{Duration, Instant},
 };
 
 use credentials::Credentials;
 use error::{AppError, AppResult};
+use history::{History, Sample};
 use reqwest::Method;
 use serde_json::{json, Value};
 use tauri::{
@@ -38,6 +40,8 @@ struct AppState {
     panel_hidden_at: Mutex<Option<Instant>>,
     /// トレイメニューの項目（表示言語に合わせて文言を差し替える）
     tray_items: Mutex<Option<TrayItems>>,
+    /// 温湿度の履歴（保存先が決まる setup で開く）
+    history: OnceLock<History>,
 }
 
 struct TrayItems {
@@ -73,6 +77,50 @@ impl AppState {
         }
         result
     }
+
+    fn history(&self) -> AppResult<&History> {
+        self.history.get().ok_or_else(|| AppError::with("history", "not ready"))
+    }
+
+    /// ステータスを取得し、温湿度の対象デバイスなら履歴に残す
+    async fn status(&self, device_id: &str) -> AppResult<Value> {
+        let status = self.call(Method::GET, &format!("/devices/{device_id}/status"), None).await?;
+        // 履歴を書けなくても、ステータスの表示は続ける
+        if let Err(e) = self.history().and_then(|h| h.record(device_id, &status, history::now())) {
+            eprintln!("履歴を記録できませんでした: {e:?}");
+        }
+        Ok(status)
+    }
+}
+
+/// 履歴の保存先を開き、バックグラウンド記録と古い記録の削除を行うスレッドを始める
+fn start_history(app: &AppHandle) -> AppResult<()> {
+    let dir = app.path().app_data_dir().map_err(|e| AppError::with("history", e))?.join("history");
+    let _ = app.state::<AppState>().history.set(History::open(dir, history::now())?);
+
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let mut pruned = history::now();
+        loop {
+            // 起動直後は画面側の取得に任せる
+            std::thread::sleep(Duration::from_secs(60));
+            let Ok(h) = state.history() else { return };
+            let now = history::now();
+            if now - pruned >= 24 * 60 * 60 {
+                pruned = now;
+                let _ = h.prune(now);
+            }
+            if state.creds().is_err() {
+                continue;
+            }
+            for id in h.take_due(now) {
+                // 失敗しても次の周期でまた試す
+                let _ = tauri::async_runtime::block_on(state.status(&id));
+            }
+        }
+    });
+    Ok(())
 }
 
 // ---------- コマンド（フロントエンドから呼ばれる） ----------
@@ -120,9 +168,23 @@ async fn get_devices(state: State<'_, AppState>) -> AppResult<Value> {
 
 #[tauri::command]
 async fn get_device_status(state: State<'_, AppState>, device_id: String) -> AppResult<Value> {
-    state
-        .call(Method::GET, &format!("/devices/{device_id}/status"), None)
-        .await
+    state.status(&device_id).await
+}
+
+/// 履歴を記録するデバイスと、バックグラウンドでも取得するかを設定する
+#[tauri::command]
+fn configure_history(state: State<'_, AppState>, background: bool, device_ids: Vec<String>) -> AppResult<()> {
+    state.history()?.configure(background, device_ids)
+}
+
+#[tauri::command]
+async fn get_history(state: State<'_, AppState>, device_id: String, since: i64) -> AppResult<Vec<Sample>> {
+    state.history()?.read(&device_id, since)
+}
+
+#[tauri::command]
+fn clear_history(state: State<'_, AppState>) -> AppResult<()> {
+    state.history()?.clear()
 }
 
 #[tauri::command]
@@ -337,6 +399,7 @@ pub fn run() {
             api_ok: AtomicBool::new(false),
             panel_hidden_at: Mutex::new(None),
             tray_items: Mutex::new(None),
+            history: OnceLock::new(),
         })
         // ログイン時の自動起動（自動起動時は --minimized でトレイに常駐したまま起動）
         .plugin(tauri_plugin_autostart::init(
@@ -363,6 +426,10 @@ pub fn run() {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
+            }
+            // 履歴を開けなくても、操作アプリとしては起動を続ける
+            if let Err(e) = start_history(app.handle()) {
+                eprintln!("履歴の記録を開始できませんでした: {e:?}");
             }
             build_panel(app.handle())?;
 
@@ -448,6 +515,9 @@ pub fn run() {
             clear_credentials,
             get_devices,
             get_device_status,
+            configure_history,
+            get_history,
+            clear_history,
             send_command,
             get_scenes,
             execute_scene,
