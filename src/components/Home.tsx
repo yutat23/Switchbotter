@@ -23,6 +23,7 @@ import {
   type RemoteItem,
   type View,
 } from "../devices";
+import { historyIds, isHistoryDevice } from "../history";
 import { homeSections, quickViews, sceneArt, statusQueue } from "../home";
 import { useI18n } from "../i18n";
 import { applyReorder, CACHE, loadPrefs, savePrefs, sortByOrder, toggleIn, type DeviceGroup, type Prefs } from "../prefs";
@@ -32,6 +33,7 @@ import { Spinner } from "./Controls";
 import { DeviceCard } from "./DeviceCard";
 import { GroupCard, type GroupCommandBuilder } from "./GroupCard";
 import { GroupEditor } from "./GroupEditor";
+import { HistorySheet } from "./HistorySheet";
 import { Icon } from "./Icon";
 import { RemoteCard } from "./RemoteCard";
 import { Settings } from "./Settings";
@@ -87,6 +89,8 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [groupEditor, setGroupEditor] = useState<{ open: boolean; group: DeviceGroup | null }>({ open: false, group: null });
+  const [historyBg, setHistoryBg] = useState(() => loadLocal("historyBackground", false));
+  const [historyId, setHistoryId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -191,7 +195,11 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       await Promise.all([
         api.getDevices().then(async (l) => {
           setList(l);
-          await refreshStatus(statusQueue(l.deviceList.map(toDeviceItem), loadPrefs()));
+          const items = l.deviceList.map(toDeviceItem);
+          const p = loadPrefs();
+          // 最初の取得から記録できるように、先に対象を伝える（失敗しても表示は続ける）
+          await api.configureHistory(loadLocal("historyBackground", false), historyIds(items, p)).catch(() => {});
+          await refreshStatus(statusQueue(items, p));
           setLastUpdated(new Date());
         }),
         api.getScenes().then(setScenes).catch((e) => pushToast(errRef.current(e))),
@@ -409,6 +417,34 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     saveLocal("refreshMinutes", m);
   };
 
+  // 非表示・再表示したデバイスを、記録の対象に反映する
+  const historyTargets = useMemo(() => historyIds(allDevices, prefs), [allDevices, prefs]);
+  const targetsKey = [...historyTargets].sort().join();
+  useEffect(() => {
+    if (list) api.configureHistory(loadLocal("historyBackground", false), historyTargets).catch(() => {});
+    // 並び順だけの変化では呼ばない
+  }, [targetsKey]);
+
+  const changeHistoryBg = async (v: boolean) => {
+    try {
+      await api.configureHistory(v, historyTargets);
+      setHistoryBg(v);
+      saveLocal("historyBackground", v);
+    } catch (e) {
+      pushToast(err(e));
+    }
+  };
+
+  const clearHistory = async () => {
+    try {
+      await api.clearHistory();
+      pushToast(t("hist.cleared"), "info");
+    } catch (e) {
+      pushToast(err(e));
+    }
+  };
+  const closeHistory = useCallback(() => setHistoryId(null), []);
+
   const reorder = useCallback(
     (next: string[]) => updatePrefs((p) => ({ ...p, order: applyReorder(p.order, allIds, next) })),
     [updatePrefs, allIds],
@@ -428,7 +464,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = isMac ? e.metaKey : e.ctrlKey;
-      if (settingsOpen || groupEditor.open || e.isComposing) {
+      if (settingsOpen || groupEditor.open || historyId || e.isComposing) {
         if (mod && ["r", "f"].includes(e.key.toLowerCase())) e.preventDefault();
         return;
       }
@@ -449,7 +485,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [loadAll, settingsOpen, groupEditor.open]);
+  }, [loadAll, settingsOpen, groupEditor.open, historyId]);
 
   // ---------- 右クリックメニュー ----------
 
@@ -501,6 +537,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         onSelect: () => toggleFavorite(id),
       },
     ];
+    if (device && isHistoryDevice(device)) {
+      items.push({ label: t("hist.open"), icon: "chart", onSelect: () => setHistoryId(id) });
+    }
     if (device && hasStatus(device)) {
       items.push({ label: t("menu.refresh"), icon: "refresh", onSelect: () => refreshStatus([id]) });
     }
@@ -582,6 +621,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           favorite={favorites.has(id)}
           onFavorite={() => toggleFavorite(id)}
           onCommand={(cmd, param, patch, type) => runCommand(id, cmd, param, type, patch, true)}
+          onHistory={() => setHistoryId(id)}
         />
       );
     }
@@ -629,6 +669,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       <button className="pill" onClick={() => setQuery("")}>{t("home.clearSearch")}</button>
     </Empty>
   );
+  const historyDevice = historyId ? deviceById.get(historyId) : undefined;
   const createGroup = () => setGroupEditor({ open: true, group: null });
   let content;
   if (!list && loading) {
@@ -819,6 +860,16 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         ))}
       </div>
 
+      {historyDevice && (
+        <HistorySheet
+          key={historyDevice.deviceId}
+          device={historyDevice}
+          background={historyBg}
+          reloadKey={statuses[historyDevice.deviceId]?.data}
+          onClose={closeHistory}
+        />
+      )}
+
       <GroupEditor
         open={groupEditor.open}
         group={groupEditor.group}
@@ -832,6 +883,10 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         open={settingsOpen}
         interval={intervalMin}
         statusDeviceCount={statusIds.length}
+        historyDeviceCount={historyTargets.length}
+        historyBackground={historyBg}
+        onHistoryBackgroundChange={changeHistoryBg}
+        onClearHistory={clearHistory}
         hiddenItems={hiddenItems}
         onIntervalChange={changeInterval}
         onUnhide={(id) => {

@@ -1,4 +1,5 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import type { Sample } from "./history";
 
 /** Tauri 外（ブラウザ）で開いたときはデモデータで動かす */
 export const inTauri = "__TAURI_INTERNALS__" in window;
@@ -47,6 +48,11 @@ export const api = {
   clearCredentials: () => invoke<void>("clear_credentials"),
   getDevices: () => invoke<DeviceList>("get_devices"),
   getStatus: (deviceId: string) => invoke<Status>("get_device_status", { deviceId }),
+  configureHistory: (background: boolean, deviceIds: string[]) =>
+    invoke<void>("configure_history", { background, deviceIds }),
+  /** since（秒）以降の温湿度の記録を古い順に取得する */
+  getHistory: (deviceId: string, since: number) => invoke<Sample[]>("get_history", { deviceId, since }),
+  clearHistory: () => invoke<void>("clear_history"),
   sendCommand: (
     deviceId: string,
     command: string,

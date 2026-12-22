@@ -779,6 +779,34 @@ input {
   border-radius: 12px;
 }
 
+/* 押すと履歴を開く読み取り値 */
+.readout-btn {
+  width: 100%;
+  border: 0;
+  padding: 12px 0 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+
+.readout-chart {
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.readout-btn:hover .readout-chart {
+  color: var(--accent);
+}
+
+.layout-list .readout-btn {
+  width: auto;
+}
+
+.layout-list .readout-chart {
+  margin-left: 12px;
+}
+
 .layout-list .tile-head {
   flex: 1;
 }
@@ -1392,6 +1420,158 @@ html.vibrancy .onboarding {
     opacity: 0;
     transform: translateY(-16px) scale(0.98);
   }
+}
+
+/* ---------- 温湿度の履歴 ---------- */
+
+.sheet.history {
+  width: min(680px, calc(100% - 32px));
+}
+
+.history-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.history-stale {
+  opacity: 0.5;
+}
+
+.history-empty {
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.history .sheet-footer {
+  gap: 16px;
+}
+
+.history .sheet-footer button {
+  flex: none;
+}
+
+.history-chart {
+  --series: #f47230;
+  padding: 11px 14px 6px;
+}
+
+.metric-humidity { --series: #257de0; }
+.metric-co2 { --series: #00b894; }
+
+@media (prefers-color-scheme: dark) {
+  .history-chart { --series: #e76624; }
+  .metric-humidity { --series: #338ced; }
+  .metric-co2 { --series: #00a888; }
+}
+
+.history-chart header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-bottom: 6px;
+}
+
+.history-plot {
+  position: relative;
+}
+
+.history-plot svg {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+}
+
+.history-plot svg:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.history-plot text {
+  font-size: 11px;
+  fill: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-plot .grid-line {
+  stroke: var(--separator);
+}
+
+.history-plot .crosshair {
+  stroke: var(--text-3);
+}
+
+.history-plot .series {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.history-plot circle {
+  fill: var(--series);
+  stroke: var(--group-bg);
+  stroke-width: 2;
+}
+
+.history-tip {
+  position: absolute;
+  top: -4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--sheet-bg);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.25);
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.history-tip strong {
+  color: var(--text);
+}
+
+.history-table {
+  overflow-x: auto;
+}
+
+.history-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-table :is(th, td) {
+  padding: 7px 14px;
+  text-align: right;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.history-table th:first-child {
+  text-align: left;
+}
+
+.history-table thead th {
+  font-weight: 600;
+  vertical-align: top;
+}
+
+.history-table small {
+  display: block;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.history-table tbody tr {
+  border-top: 1px solid var(--separator);
 }
 
 /* ---------- トースト ---------- */

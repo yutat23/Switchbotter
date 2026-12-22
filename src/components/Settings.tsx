@@ -11,6 +11,10 @@ interface Props {
   open: boolean;
   interval: number;
   statusDeviceCount: number;
+  historyDeviceCount: number;
+  historyBackground: boolean;
+  onHistoryBackgroundChange: (v: boolean) => void;
+  onClearHistory: () => void;
   hiddenItems: { id: string; name: string }[];
   onIntervalChange: (min: number) => void;
   onUnhide: (id: string) => void;
@@ -26,6 +30,10 @@ export function Settings({
   open,
   interval,
   statusDeviceCount,
+  historyDeviceCount,
+  historyBackground,
+  onHistoryBackgroundChange,
+  onClearHistory,
   hiddenItems,
   onIntervalChange,
   onUnhide,
@@ -37,12 +45,14 @@ export function Settings({
   const wcStyle = useWcStyle();
   const { state: upd, autoCheck } = useUpdater();
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [autostart, setAutostart] = useState<boolean | null>(null);
   const [autostartError, setAutostartError] = useState("");
 
   useEffect(() => {
     if (!open) {
       setConfirmLogout(false);
+      setConfirmClear(false);
       return;
     }
     api.getAutostart().then(setAutostart).catch(() => setAutostart(null));
@@ -150,6 +160,32 @@ export function Settings({
             />
           </div>
           {perDay > 8000 && <div className="group-row warn">{t("set.refreshWarn")}</div>}
+        </section>
+
+        <section className="group">
+          <div className="group-row">
+            <div>
+              <div className="row-title">{t("set.history")}</div>
+              <div className="row-sub">{t("set.historySub", { n: (historyDeviceCount * 144).toLocaleString(lang) })}</div>
+            </div>
+            <Toggle checked={historyBackground} onChange={onHistoryBackgroundChange} label={t("set.history")} />
+          </div>
+          <div className="group-row">
+            <div>
+              <div className="row-title">{t("set.historyData")}</div>
+              <div className="row-sub">{t("set.historyDataSub")}</div>
+            </div>
+            <button
+              className={`pill ${confirmClear ? "danger" : ""}`}
+              onClick={() => {
+                if (confirmClear) onClearHistory();
+                setConfirmClear(!confirmClear);
+              }}
+            >
+              <Icon name="trash" size={14} />
+              {t(confirmClear ? "set.historyClearConfirm" : "set.historyClear")}
+            </button>
+          </div>
         </section>
 
         <section className="group">

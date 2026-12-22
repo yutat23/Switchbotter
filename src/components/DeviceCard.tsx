@@ -48,9 +48,11 @@ interface Props extends FavoriteProps {
   busy: boolean;
   onRetry: () => void;
   onCommand: CommandFn;
+  /** 温湿度の履歴を開く */
+  onHistory: () => void;
 }
 
-export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry, onCommand }: Props) {
+export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry, onCommand, onHistory }: Props) {
   const { t, err } = useI18n();
   const s: Status = entry?.data ?? {};
   const cloudOff = device.enableCloudService === false;
@@ -125,18 +127,18 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
       break;
     case "meter":
       readout = (
-        <div className="readout">
+        <HistoryButton onClick={onHistory}>
           {fmtNum(s.temperature)}
           <small>℃</small>
           <span className="readout-sub"><Icon name="drop" size={16} />{fmtNum(s.humidity, 0)}%</span>
-        </div>
+        </HistoryButton>
       );
       sub = typeof s.CO2 === "number" ? `CO₂ ${s.CO2} ppm` : t(viewKey("climate"));
       break;
     case "thermostat": {
       const mode = THERMOSTAT_MODES.find((m) => m.value === s.mode);
       sub = t(mode ? mode.key : sum.on ? "st.on" : "st.off");
-      readout = <div className="readout">{fmtNum(s.temperature)}<small>℃</small></div>;
+      readout = <HistoryButton onClick={onHistory}>{fmtNum(s.temperature)}<small>℃</small></HistoryButton>;
       controls = <ThermostatControls deviceId={device.deviceId} s={s} disabled={disabled} onCommand={onCommand} />;
       break;
     }
@@ -216,6 +218,17 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
       {readout}
       {controls && <div className="tile-controls">{controls}</div>}
     </article>
+  );
+}
+
+/** 現在の温度の表示。押すと履歴を開く */
+function HistoryButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="readout readout-btn" title={t("hist.open")} onClick={onClick}>
+      {children}
+      <span className="readout-chart"><Icon name="chart" size={16} /></span>
+    </button>
   );
 }
 

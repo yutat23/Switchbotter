@@ -53,7 +53,8 @@ Once installed, the app updates itself (see [Auto-update](#auto-update)).
 - **Controls**: On/off, brightness, curtain open/close and position, lock/unlock (unlock requires a second press), robot vacuums, radiator thermostats (on/off, mode, target temperature in manual mode).
 - **IR remotes**: Air conditioners (temperature, mode, fan speed), TVs, lights and DIY remotes (send by button name).
 - **Scenes**: Run scenes created in the SwitchBot app.
-- **Auto-refresh**: Off / 1 / 5 / 15 / 30 minutes. No API calls are made while the window is hidden.
+- **Auto-refresh**: Off / 1 / 5 / 15 / 30 minutes. No API calls are made while the window is hidden, unless background climate recording is on.
+- **Climate history**: Click the reading on a thermometer or radiator thermostat to see temperature, humidity and CO₂ over 24 hours, 7 days or 30 days, with min / average / max. Readings are recorded about every 10 minutes while the app is fetching status, and kept only on your PC for 90 days. To keep recording while the window is hidden, turn on "Record climate in background" in Settings (off by default).
 - **Reordering**: Drag and drop tiles and scenes; the order is saved.
 - **Favorites** can be added or removed with the star on each tile. The app fetches their status first, including members of favorite groups. Right-click a device to hide it and restore it in Settings.
 - **Quick panel**: Left-click the tray icon (menu bar on macOS) to control favorites and scenes. Right-click opens the menu.
@@ -140,6 +141,7 @@ src/                     Frontend (React)
   api.ts                 Calls to Rust commands and API types
   devices.ts             Device kinds, categories and status summaries
   home.ts                Home sections, filters and status request order
+  history.ts             Climate history statistics and axis helpers
   prefs.ts               Favorites, hidden devices and ordering
   windowControls.ts      Window button style setting
   updater.ts             Update checks, download and install
@@ -148,6 +150,7 @@ src/                     Frontend (React)
   components/
     Home.tsx             Main view (fetching, auto-refresh, commands)
     DeviceCard.tsx       Tile for a physical device
+    HistorySheet.tsx     Climate history (charts and table)
     ThermostatControls.tsx  Thermostat mode and target temperature
     RemoteCard.tsx       Tile for an IR remote
     Onboarding.tsx       First-run setup
@@ -160,6 +163,7 @@ src-tauri/               Backend (Rust)
   src/switchbot.rs       API client (HMAC-SHA256 signing)
   src/credentials.rs     Credential storage (keyring)
   src/error.rs           Error codes returned to the frontend
+  src/history.rs         Climate history storage and background recording schedule
   src/lib.rs             Tauri commands, tray, shortcuts, window effects
 scripts/
   sync-version.mjs       Copies the version to Cargo.toml (run by npm version)

@@ -44,6 +44,22 @@ const statuses: Record<string, Record<string, unknown>> = {
   H1: { temperature: 23.1, humidity: 47 },
 };
 
+/** デモ用の履歴。1日の温度変化をまねた値を10分ごとに作り、途中に記録の途切れを入れる */
+function mockHistory(id: string, since: number) {
+  const cur = statuses[id] ?? {};
+  const now = Math.floor(Date.now() / 1000);
+  const out: (number | null)[][] = [];
+  for (let at = now - (now % 600); at >= since; at -= 600) {
+    const hoursAgo = (now - at) / 3600;
+    if (hoursAgo > 9 && hoursAgo < 12) continue;
+    const wave = Math.sin((at / 86400) * 2 * Math.PI) + 0.3 * Math.sin(at / 5000) + 0.4 * Math.sin(at / 200000);
+    const value = (key: string, size: number, digits: number) =>
+      typeof cur[key] === "number" ? Number(((cur[key] as number) + wave * size).toFixed(digits)) : null;
+    out.unshift([at, value("temperature", 1.8, 1), value("humidity", -6, 0), value("CO2", 160, 0)]);
+  }
+  return out;
+}
+
 const scenes = [
   { sceneId: "sc1", sceneName: name("おはよう", "Good Morning") },
   { sceneId: "sc2", sceneName: name("おやすみ", "Good Night") },
@@ -79,6 +95,8 @@ export async function mockInvoke(cmd: string, args: Record<string, any> = {}): P
       return devices;
     case "get_device_status":
       return statuses[args.deviceId] ?? {};
+    case "get_history":
+      return mockHistory(args.deviceId, args.since);
     case "get_scenes":
       return scenes;
     case "send_command": {
