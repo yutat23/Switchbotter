@@ -172,6 +172,14 @@ const ja = {
   "ac.stopped": "停止中",
   "ac.power": "{name} の運転",
 
+  "th.mode": "モード",
+  "th.targetHint": "このアプリから最後に送った設定温度",
+  "th.schedule": "スケジュール",
+  "th.manual": "手動",
+  "th.eco": "省エネ",
+  "th.comfort": "快適",
+  "th.boost": "急速暖房",
+
   "ir.buttonName": "ボタン名（アプリでの表示名）",
   "ir.send": "送信",
   "ir.on": "オン",

@@ -174,6 +174,14 @@ const zhCN: Dict = {
   "ac.stopped": "已停止",
   "ac.power": "{name} 运行",
 
+  "th.mode": "模式",
+  "th.targetHint": "本应用最后发送的设定温度",
+  "th.schedule": "日程",
+  "th.manual": "手动",
+  "th.eco": "节能",
+  "th.comfort": "舒适",
+  "th.boost": "快速加热",
+
   "ir.buttonName": "按键名称（App 中的显示名称）",
   "ir.send": "发送",
   "ir.on": "开",

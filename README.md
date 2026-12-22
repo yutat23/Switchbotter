@@ -50,7 +50,7 @@ Once installed, the app updates itself (see [Auto-update](#auto-update)).
 - **Grid and list views** can be switched from the toolbar. Click a section heading on Home to collapse it. The app remembers both settings.
 - **Powered on** lists physical devices with an on/off control that report power on. IR remotes are excluded.
 - **Needs attention** collects low batteries (20% or less), unlocked or jammed locks, open doors, sensor alerts and failed status requests. Retry a failed request directly on its tile.
-- **Controls**: On/off, brightness, curtain open/close and position, lock/unlock (unlock requires a second press), robot vacuums.
+- **Controls**: On/off, brightness, curtain open/close and position, lock/unlock (unlock requires a second press), robot vacuums, radiator thermostats (on/off, mode, target temperature in manual mode).
 - **IR remotes**: Air conditioners (temperature, mode, fan speed), TVs, lights and DIY remotes (send by button name).
 - **Scenes**: Run scenes created in the SwitchBot app.
 - **Auto-refresh**: Off / 1 / 5 / 15 / 30 minutes. No API calls are made while the window is hidden.
@@ -148,6 +148,7 @@ src/                     Frontend (React)
   components/
     Home.tsx             Main view (fetching, auto-refresh, commands)
     DeviceCard.tsx       Tile for a physical device
+    ThermostatControls.tsx  Thermostat mode and target temperature
     RemoteCard.tsx       Tile for an IR remote
     Onboarding.tsx       First-run setup
     Settings.tsx         Settings sheet

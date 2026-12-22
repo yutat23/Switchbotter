@@ -16,6 +16,7 @@ const devices = {
     { deviceId: "K1", deviceName: name("玄関", "Front Door"), deviceType: "Smart Lock Pro", enableCloudService: true },
     { deviceId: "M1", deviceName: name("リビング", "Living Room"), deviceType: "Meter Pro(CO2)", enableCloudService: true },
     { deviceId: "M2", deviceName: name("寝室", "Bedroom"), deviceType: "MeterPlus", enableCloudService: true },
+    { deviceId: "T1", deviceName: name("書斎ラジエーター", "Study Radiator"), deviceType: "Smart Radiator Thermostat", enableCloudService: true },
     { deviceId: "S1", deviceName: name("窓センサー", "Window Sensor"), deviceType: "Contact Sensor", enableCloudService: true },
     { deviceId: "H1", deviceName: name("ハブ2", "Hub 2"), deviceType: "Hub 2", enableCloudService: true },
     { deviceId: "H2", deviceName: name("ハブミニ", "Hub Mini"), deviceType: "Hub Mini", enableCloudService: false },
@@ -38,6 +39,7 @@ const statuses: Record<string, Record<string, unknown>> = {
   K1: { lockState: "locked", doorState: "closed", battery: 15 },
   M1: { temperature: 23.4, humidity: 48, CO2: 612, battery: 100 },
   M2: { temperature: 21, humidity: 55, battery: 72 },
+  T1: { temperature: 20.5, mode: 1, battery: 85 },
   S1: { openState: "close", brightness: "bright", battery: 90 },
   H1: { temperature: 23.1, humidity: 47 },
 };
@@ -82,7 +84,10 @@ export async function mockInvoke(cmd: string, args: Record<string, any> = {}): P
     case "send_command": {
       const cur = statuses[args.deviceId];
       if (cur) {
-        if (args.command === "turnOn") cur.power = "on";
+        if (args.command === "setMode") cur.mode = Number(args.parameter);
+        else if (args.deviceId === "T1" && args.command === "turnOn") cur.mode = 1;
+        else if (args.deviceId === "T1" && args.command === "turnOff") cur.mode = 2;
+        else if (args.command === "turnOn") cur.power = "on";
         else if (args.command === "turnOff") cur.power = "off";
         else if (args.command === "setBrightness") {
           cur.power = "on";

@@ -10,6 +10,7 @@ export type Kind =
   | "curtain"
   | "lock"
   | "meter"
+  | "thermostat"
   | "sensor"
   | "humidifier"
   | "fan"
@@ -46,6 +47,7 @@ export function kindOf(type: string): Kind {
   if (t.includes("plug") || t.includes("relay switch")) return "plug";
   if (t.includes("bulb") || t.includes("light") || t.includes("lamp")) return "light";
   if (t.includes("curtain") || t.includes("shade") || t.includes("blind")) return "curtain";
+  if (t.includes("thermostat")) return "thermostat";
   if (t.includes("meter") || t === "woiosensor" || t === "hub 2" || t === "hub 3") return "meter";
   if (t.includes("sensor") || t.includes("detector")) return "sensor";
   if (t.includes("humidifier")) return "humidifier";
@@ -62,6 +64,7 @@ const CATEGORY_OF: Record<Kind, Category> = {
   curtain: "curtain",
   lock: "lock",
   meter: "climate",
+  thermostat: "climate",
   sensor: "sensor",
   humidifier: "appliance",
   fan: "appliance",
@@ -91,6 +94,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
   curtain: "curtain",
   lock: "lock",
   meter: "thermo",
+  thermostat: "thermo",
   sensor: "sensor",
   humidifier: "drop",
   fan: "fan",
@@ -120,13 +124,47 @@ export const VIEWS: { id: View; icon: IconName }[] = [
 /** ビュー（カテゴリ）の表示名の辞書キー */
 export const viewKey = (v: View) => `view.${v}` as MessageKey;
 
+// ---------- ラジエーターサーモスタット ----------
+
+export const THERMOSTAT_MANUAL = 1;
+export const THERMOSTAT_OFF = 2;
+export const THERMOSTAT_TEMP_MIN = 4;
+export const THERMOSTAT_TEMP_MAX = 35;
+
+/** 選択できるモード（オフは電源トグルで操作する） */
+export const THERMOSTAT_MODES: { value: number; key: MessageKey }[] = [
+  { value: 0, key: "th.schedule" },
+  { value: THERMOSTAT_MANUAL, key: "th.manual" },
+  { value: 3, key: "th.eco" },
+  { value: 4, key: "th.comfort" },
+  { value: 5, key: "th.boost" },
+];
+
+/** 電源の状態は返らないため、モードから判定する */
+const isThermostatOn = (s: Status) =>
+  typeof s.mode === "number" ? s.mode !== THERMOSTAT_OFF : s.power === "on";
+
+export function thermostatModeCommand(mode: number): { command: string; parameter: string; patch: Status } {
+  return { command: "setMode", parameter: String(mode), patch: { mode } };
+}
+
+export function thermostatTempCommand(temp: number): { command: string; parameter: string } {
+  return { command: "setManualModeTemperature", parameter: String(temp) };
+}
+
+/** 最後に送った設定温度を保存する localStorage キー */
+export const thermostatTargetKey = (id: string) => `thermostat:${id}:target`;
+
 // ---------- 状態の要約（タイル・サマリー・クイックパネルで共通） ----------
 
-export const isPowerOn = (s: Status) =>
+export const isPowerOn = (d: DeviceItem, s: Status) =>
+  d.kind === "thermostat" ? isThermostatOn(s) :
   s.power === "on" || s.switchStatus === 1 || s.switch1Status === 1;
 
 /** ON/OFF 操作で楽観的に反映する状態 */
-export function powerPatch(s: Status, on: boolean): Status {
+export function powerPatch(d: DeviceItem, s: Status, on: boolean): Status {
+  // オンにした後のモードは API から取得するまで分からないので、いったん不明（null）にする
+  if (d.kind === "thermostat") return on ? { mode: null, power: "on" } : { mode: THERMOSTAT_OFF };
   if ("switchStatus" in s) return { switchStatus: on ? 1 : 0 };
   if ("switch1Status" in s) return { switch1Status: on ? 1 : 0 };
   return { power: on ? "on" : "off" };
@@ -163,17 +201,17 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
   const onOff = (on: boolean, extra = "") => t(on ? "st.on" : "st.off") + extra;
   switch (d.kind) {
     case "bot": {
-      const on = isPowerOn(s);
+      const on = isPowerOn(d, s);
       const sw = s.deviceMode === "switchMode";
       return { on, sub: sw ? onOff(on) : t("st.pressMode"), toggleable: sw };
     }
     case "plug": {
-      const on = isPowerOn(s);
+      const on = isPowerOn(d, s);
       const watt = plugWatts(s);
       return { on, sub: onOff(on, watt !== undefined ? ` · ${fmtNum(watt)} W` : ""), toggleable: true };
     }
     case "light": {
-      const on = isPowerOn(s);
+      const on = isPowerOn(d, s);
       const parts: string[] = [];
       if (on) {
         if (typeof s.brightness === "number") parts.push(`${s.brightness}%`);
@@ -188,7 +226,7 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
     }
     case "humidifier":
     case "fan": {
-      const on = isPowerOn(s);
+      const on = isPowerOn(d, s);
       const h = typeof s.humidity === "number" ? ` · ${t("st.humidity", { n: s.humidity })}` : "";
       return { on, sub: onOff(on, h), toggleable: true };
     }
@@ -235,6 +273,12 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
         sub: `${fmtNum(s.temperature)}℃ · ${fmtNum(s.humidity, 0)}%${co2}`,
         toggleable: false,
       };
+    }
+    case "thermostat": {
+      const on = isPowerOn(d, s);
+      const mode = THERMOSTAT_MODES.find((m) => m.value === s.mode);
+      const temp = typeof s.temperature === "number" ? ` · ${fmtNum(s.temperature)}℃` : "";
+      return { on, sub: (mode ? t(mode.key) : onOff(on)) + temp, toggleable: true };
     }
     case "sensor": {
       const type = d.deviceType;

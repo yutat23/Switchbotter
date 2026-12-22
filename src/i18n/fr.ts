@@ -174,6 +174,14 @@ const fr: Dict = {
   "ac.stopped": "Arrêté",
   "ac.power": "Marche/arrêt de {name}",
 
+  "th.mode": "Mode",
+  "th.targetHint": "Dernière température de consigne envoyée par cette application",
+  "th.schedule": "Programme",
+  "th.manual": "Manuel",
+  "th.eco": "Éco",
+  "th.comfort": "Confort",
+  "th.boost": "Chauffe rapide",
+
   "ir.buttonName": "Nom du bouton (tel qu’affiché dans l’app)",
   "ir.send": "Envoyer",
   "ir.on": "Allumer",

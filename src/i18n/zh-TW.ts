@@ -174,6 +174,14 @@ const zhTW: Dict = {
   "ac.stopped": "已停止",
   "ac.power": "{name} 運轉",
 
+  "th.mode": "模式",
+  "th.targetHint": "本應用程式最後傳送的設定溫度",
+  "th.schedule": "排程",
+  "th.manual": "手動",
+  "th.eco": "節能",
+  "th.comfort": "舒適",
+  "th.boost": "快速加熱",
+
   "ir.buttonName": "按鍵名稱（App 中的顯示名稱）",
   "ir.send": "傳送",
   "ir.on": "開",

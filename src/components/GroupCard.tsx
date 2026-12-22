@@ -75,7 +75,7 @@ export function summarizeGroup(
     }).length;
   } else if (toggleTargets.length > 0) {
     totalCount = toggleTargets.length;
-    onCount = toggleTargets.filter((d) => isPowerOn(getStatus(d.deviceId))).length;
+    onCount = toggleTargets.filter((d) => isPowerOn(d, getStatus(d.deviceId))).length;
   }
   const on = onCount > 0;
 
@@ -86,7 +86,7 @@ export function summarizeGroup(
   };
 
   // 代表値（点灯中ライト優先、なければ全ライトから算出）
-  const activeLights = lightMembers.filter((d) => isPowerOn(getStatus(d.deviceId)));
+  const activeLights = lightMembers.filter((d) => isPowerOn(d, getStatus(d.deviceId)));
   const sampleLights = activeLights.length > 0 ? activeLights : lightMembers;
 
   const bValues = sampleLights
@@ -153,10 +153,10 @@ export function GroupCard({ group, members, statuses, busy, favorite, onFavorite
   const disabled = busy || sum.members.length === 0;
 
   const setPower = (v: boolean) =>
-    onCommand(sum.toggleTargets, (_d, s) => ({
+    onCommand(sum.toggleTargets, (d, s) => ({
       command: v ? "turnOn" : "turnOff",
       parameter: "default",
-      patch: powerPatch(s, v),
+      patch: powerPatch(d, s, v),
     }));
 
   const sub = (() => {

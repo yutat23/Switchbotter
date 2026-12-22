@@ -174,6 +174,14 @@ const de: Dict = {
   "ac.stopped": "Aus",
   "ac.power": "{name} ein/aus",
 
+  "th.mode": "Modus",
+  "th.targetHint": "Zuletzt von dieser App gesendete Solltemperatur",
+  "th.schedule": "Zeitplan",
+  "th.manual": "Manuell",
+  "th.eco": "Energiesparen",
+  "th.comfort": "Komfort",
+  "th.boost": "Schnellheizen",
+
   "ir.buttonName": "Tastenname (wie in der App angezeigt)",
   "ir.send": "Senden",
   "ir.on": "An",

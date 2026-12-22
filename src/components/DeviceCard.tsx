@@ -22,6 +22,7 @@ import {
   resolveLightMode,
   rgbToCss,
   summarize,
+  THERMOSTAT_MODES,
   viewKey,
   type DeviceItem,
   type StatusEntry,
@@ -30,15 +31,16 @@ import { useI18n } from "../i18n";
 import { Pill, Slider, Toggle } from "./Controls";
 import { Icon } from "./Icon";
 import { LightControls } from "./LightControls";
+import { ThermostatControls } from "./ThermostatControls";
 import { TileHeader, type FavoriteProps } from "./TileHeader";
 
-/** コマンド送信。patch は成功時に楽観的に反映するステータス */
+/** コマンド送信。成功したら true を返す。patch は成功時に楽観的に反映するステータス */
 export type CommandFn = (
   command: string,
   parameter?: unknown,
   patch?: Status,
   commandType?: string,
-) => void;
+) => Promise<boolean>;
 
 interface Props extends FavoriteProps {
   device: DeviceItem;
@@ -57,7 +59,7 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
   const failed = entry?.error != null;
   const on = sum.on && !failed && !!entry?.data && !cloudOff;
 
-  const setPower = (v: boolean) => onCommand(v ? "turnOn" : "turnOff", "default", powerPatch(s, v));
+  const setPower = (v: boolean) => onCommand(v ? "turnOn" : "turnOff", "default", powerPatch(device, s, v));
 
   let readout: ReactNode = null;
   let controls: ReactNode = null;
@@ -131,6 +133,13 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
       );
       sub = typeof s.CO2 === "number" ? `CO₂ ${s.CO2} ppm` : t(viewKey("climate"));
       break;
+    case "thermostat": {
+      const mode = THERMOSTAT_MODES.find((m) => m.value === s.mode);
+      sub = t(mode ? mode.key : sum.on ? "st.on" : "st.off");
+      readout = <div className="readout">{fmtNum(s.temperature)}<small>℃</small></div>;
+      controls = <ThermostatControls deviceId={device.deviceId} s={s} disabled={disabled} onCommand={onCommand} />;
+      break;
+    }
     case "vacuum": {
       const s1 = device.deviceType.startsWith("Robot Vacuum Cleaner S1");
       controls = (

@@ -50,6 +50,7 @@ import { summarizeGroup, type GroupCommandBuilder } from "./GroupCard";
 import { Icon } from "./Icon";
 import { LightControls } from "./LightControls";
 import { remoteSummary } from "./RemoteCard";
+import { ThermostatControls } from "./ThermostatControls";
 
 /** 状態のキャッシュがこれより古ければ、パネルを開いたときに取り直す */
 const STALE_MS = 2 * 60_000;
@@ -342,7 +343,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
   const { t } = useI18n();
   const sum = summarize(d, s, t);
   const disabled = busy || d.enableCloudService === false;
-  const setPower = (v: boolean) => run(d.deviceId, v ? "turnOn" : "turnOff", "default", powerPatch(s, v));
+  const setPower = (v: boolean) => run(d.deviceId, v ? "turnOn" : "turnOff", "default", powerPatch(d, s, v));
   const icon = d.kind === "lock" && !sum.on && s.lockState ? "unlock" : KIND_ICON[d.kind];
 
   let action: ReactNode = null;
@@ -376,6 +377,10 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
             run(d.deviceId, c.command, c.parameter, c.patch);
           }}
         />
+      );
+    } else if (d.kind === "thermostat") {
+      below = (
+        <ThermostatControls deviceId={d.deviceId} s={s} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />
       );
     }
   } else if (d.kind === "bot") {
@@ -471,10 +476,10 @@ function GroupRow({
   const toggleable = sum.toggleTargets.length > 0;
 
   const setPower = (v: boolean) =>
-    run(sum.toggleTargets, (_d, s) => ({
+    run(sum.toggleTargets, (d, s) => ({
       command: v ? "turnOn" : "turnOff",
       parameter: "default",
-      patch: powerPatch(s, v),
+      patch: powerPatch(d, s, v),
     }));
 
   let action: ReactNode = null;

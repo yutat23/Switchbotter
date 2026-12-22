@@ -174,6 +174,14 @@ const ko: Dict = {
   "ac.stopped": "정지됨",
   "ac.power": "{name} 운전",
 
+  "th.mode": "모드",
+  "th.targetHint": "이 앱에서 마지막으로 보낸 설정 온도",
+  "th.schedule": "스케줄",
+  "th.manual": "수동",
+  "th.eco": "절전",
+  "th.comfort": "쾌적",
+  "th.boost": "급속 난방",
+
   "ir.buttonName": "버튼 이름(앱에 표시된 이름)",
   "ir.send": "전송",
   "ir.on": "켜기",
