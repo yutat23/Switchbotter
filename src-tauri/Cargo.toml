@@ -31,6 +31,9 @@ tauri-plugin-process = "2"
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 chrono = { version = "0.4", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+tokio = { version = "1", features = ["time"] }
+
 [target.'cfg(windows)'.dependencies]
 # Tauri と同じ WebView2 の型で、非表示時のメモリ使用量を抑える。
 webview2-com = "0.39"

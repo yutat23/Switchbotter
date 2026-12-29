@@ -12,6 +12,7 @@
           "get_scenes",
           "execute_scene",
           "is_vibrancy_enabled",
+          "set_idle_release_ready",
           "release_idle_window"
         ]
       }

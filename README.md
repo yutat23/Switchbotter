@@ -81,7 +81,9 @@ Enter your [token and secret](#getting-your-token-and-secret) at first launch. T
 - Choose **System**, **Light** or **Dark**. On Windows, choose a window button style. The app remembers the window position, size, layout and order on this computer.
 - Choose Japanese, English, Simplified Chinese, Traditional Chinese, Korean, German or French. The default follows your system language.
 - **Launch at login** resumes background recording with your saved settings. The main window and quick panel each load only when you first open them.
-- On Windows, **Save memory in the tray** is on by default. It unloads idle windows after about five minutes in the tray and reloads them when reopened. Windows minimized to the taskbar, open settings, history views, edits and command confirmations stay in memory. Turn this option off to keep windows loaded. Your background recording preference applies either way.
+- **Save memory in the menu bar** (macOS) and **Save memory in the tray** (Windows) are on by default. The main window and quick panel each unload about five minutes after you close them and reload when reopened. Turn this setting off to keep both windows in memory. Background recording follows your recording preference either way.
+  - Minimizing to the Dock or taskbar and hiding the app with ⌘H on macOS keep the main window loaded.
+  - Windows stay loaded while settings, history or a menu is open, a room is selected, a search or edit is in progress, or a command awaits confirmation. The app also keeps any window with unsaved settings loaded. If it cannot read your credentials, the main window stays loaded.
 - **Update checks** run when Home loads and every six hours while it stays loaded. Select **Update** to download, verify the signature and install. You can check manually, turn off automatic checks or enable launch at login in Settings.
 
 | Action | Windows | macOS |
@@ -132,7 +134,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 ```
 
-Frontend tests cover rooms, search, history, command verification, cross-window state, translations and permissions. Rust tests use temporary directories and sample data. To create installers in `src-tauri/target/release/bundle/`, run `npm run tauri build` with the release signing key configured.
+Frontend tests cover rooms, search, history, command verification, cross-window state, idle window unloading, translations and permissions. Rust tests use temporary directories and sample data. On macOS they also check when the idle timer starts and stops. To create installers in `src-tauri/target/release/bundle/`, run `npm run tauri build` with the release signing key configured.
 
 ### Updating screenshots
 
@@ -189,7 +191,7 @@ src/                     Frontend (React)
   home.ts                Home sections, filters and status request order
   useHomeData.ts         Device lists, auto-refresh and recording preferences
   useHistory.ts          Shared chart data and notifications for new readings
-  idle.ts                Unloading idle windows in the Windows tray
+  idle.ts                Idle window unloading and unsaved edit protection
   status.ts              Status queue, command verification and shared cache
   commands.ts            Device, group and scene actions
   useRemoteState.ts      IR remote and thermostat settings
@@ -229,6 +231,7 @@ src-tauri/               Backend (Rust)
   capabilities/          Permissions for each window
   permissions/           Command allowlists
   src/lib.rs             Tauri commands, tray, shortcuts, window effects
+  src/macos_idle.rs      Timer for unloading idle windows on macOS
 tests/                   Frontend and permission tests
 scripts/
   sync-version.mjs       Copies the version to Cargo.toml (run by npm version)

@@ -2,6 +2,8 @@ mod credentials;
 mod error;
 mod export;
 mod history;
+#[cfg(target_os = "macos")]
+mod macos_idle;
 mod operations;
 mod switchbot;
 
@@ -57,7 +59,10 @@ struct TrayItems {
 struct WindowState {
     phase: Mutex<WindowPhase>,
     vibrancy: AtomicBool,
+    #[cfg(windows)]
     idle: AtomicBool,
+    #[cfg(target_os = "macos")]
+    idle: Mutex<macos_idle::IdleTimer>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -487,8 +492,43 @@ fn set_window_idle(app: &AppHandle, label: &str, idle: bool) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn update_idle_timer(app: &AppHandle, label: &str, change: macos_idle::Change) -> AppResult<()> {
+    let state = app.state::<AppState>();
+    let mut timer = state.window(label).idle.lock().map_err(lock_err)?;
+    let app = app.clone();
+    let label = label.to_owned();
+    timer.update(change, move |generation| {
+        let _ = app.emit_to(
+            label.as_str(),
+            &format!("idle-release-due-{label}"),
+            generation,
+        );
+    });
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn set_window_idle(app: &AppHandle, label: &str, idle: bool) {
+    // ⌘H や別のデスクトップへの切り替えは格納として扱わない。
+    let _ = update_idle_timer(app, label, macos_idle::Change::Stowed(idle));
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn set_window_idle(_app: &AppHandle, _label: &str, _idle: bool) {}
+
+#[tauri::command]
+fn set_idle_release_ready(window: tauri::WebviewWindow, ready: bool) -> AppResult<()> {
+    #[cfg(target_os = "macos")]
+    update_idle_timer(
+        window.app_handle(),
+        window.label(),
+        macos_idle::Change::Ready(ready),
+    )?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, ready);
+    Ok(())
+}
 
 fn build_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWindow> {
     let panel = label == PANEL;
@@ -522,20 +562,28 @@ fn build_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWin
     Ok(w)
 }
 
-/// 呼び出し元の格納済み画面だけを解放する。最小化はタスクバーから復元できるように保つ。
+/// 呼び出し元の格納済み画面だけを解放する。Dock やタスクバーへの最小化は保持する。
 #[tauri::command]
-fn release_idle_window(window: tauri::WebviewWindow) -> AppResult<()> {
+fn release_idle_window(window: tauri::WebviewWindow, generation: Option<u32>) -> AppResult<()> {
     let state = window.state::<AppState>();
     let slot = state.window(window.label());
-    if !cfg!(windows)
-        || !slot.idle.load(Ordering::Acquire)
-        || window.is_visible().unwrap_or(true)
-        || window.is_minimized().unwrap_or(true)
-    {
+    if window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(true) {
         return Ok(());
     }
     let mut phase = slot.phase.lock().map_err(lock_err)?;
-    if matches!(*phase, WindowPhase::Ready) && slot.idle.load(Ordering::Acquire) {
+    #[cfg(target_os = "macos")]
+    let eligible = slot
+        .idle
+        .lock()
+        .map_err(lock_err)?
+        .accepts(generation, Instant::now());
+    #[cfg(not(target_os = "macos"))]
+    let _ = generation;
+    #[cfg(windows)]
+    let eligible = slot.idle.load(Ordering::Acquire);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let eligible = false;
+    if matches!(*phase, WindowPhase::Ready) && eligible {
         // destroy はイベントをキューに積む。実際の完了は RunEvent::WindowEvent で受け取る。
         window
             .destroy()
@@ -860,6 +908,7 @@ pub fn run() {
             is_vibrancy_enabled,
             open_main_window,
             hide_tray_panel,
+            set_idle_release_ready,
             release_idle_window,
             get_autostart,
             set_autostart,
@@ -882,9 +931,12 @@ pub fn run() {
             ..
         } => {
             let state = app.state::<AppState>();
-            let Ok(mut phase) = state.window(&label).phase.lock() else {
+            let slot = state.window(&label);
+            let Ok(mut phase) = slot.phase.lock() else {
                 return;
             };
+            #[cfg(target_os = "macos")]
+            let _ = update_idle_timer(app, &label, macos_idle::Change::Destroyed);
             let previous = std::mem::take(&mut *phase);
             drop(phase);
             if matches!(previous, WindowPhase::Releasing | WindowPhase::Reopen(_)) {

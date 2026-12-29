@@ -69,6 +69,7 @@ export function Settings({
   }, []);
   const perDay = interval ? Math.round((1440 / interval) * statusDeviceCount) : 0;
   const tray = t(isMac ? "common.trayMac" : "common.trayWin");
+  const releaseLabel = t(isMac ? "set.releaseIdleMac" : "set.releaseIdle");
   const mod = isMac ? "⌘" : "Ctrl+";
 
   // アップデートの状態を1行で表す
@@ -234,10 +235,10 @@ export function Settings({
           {supportsIdleRelease && (
             <div className="group-row">
               <div>
-                <div className="row-title">{t("set.releaseIdle")}</div>
+                <div className="row-title">{releaseLabel}</div>
                 <div className="row-sub">{t("set.releaseIdleSub")}</div>
               </div>
-              <Toggle checked={releaseIdle} label={t("set.releaseIdle")} onChange={(enabled) => {
+              <Toggle checked={releaseIdle} label={releaseLabel} onChange={(enabled) => {
                 setReleaseEnabled(enabled);
                 setReleaseIdle(enabled);
               }} />
