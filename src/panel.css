@@ -1,278 +1,4 @@
 /* ============================================================
-   v0.2 追加分：サマリー・右クリックメニュー・スケルトン・クイックパネル
-   ============================================================ */
-
-.tile-icon.clickable {
-  border: 0;
-  padding: 0;
-  transition: background 0.2s, color 0.2s, transform 0.1s;
-}
-
-.tile-icon.clickable:hover:not(:disabled) {
-  filter: brightness(1.05);
-}
-
-.tile-icon.clickable:active:not(:disabled) {
-  transform: scale(0.92);
-}
-
-.err-text {
-  color: var(--danger);
-}
-
-.search-clear {
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--text-3);
-  color: var(--content-bg);
-  font-size: 11px;
-  line-height: 16px;
-  text-align: center;
-}
-
-/* ---------- 状態サマリー ---------- */
-
-.chips {
-  display: flex;
-  margin-bottom: 20px;
-  padding: 10px 4px;
-  background: var(--tile-bg);
-  border-radius: 15px;
-  border: 1px solid var(--tile-border);
-  box-shadow: var(--tile-shadow);
-}
-
-.chip {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  align-items: flex-start;
-  min-width: 0;
-  padding: 4px clamp(8px, 1.2vw, 22px);
-  border: 0;
-  border-left: 1px solid var(--separator);
-  background: transparent;
-  text-align: left;
-}
-
-.chip:first-child { border: 0; }
-.chip:hover { background: var(--control-bg); }
-
-.chip-label {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-2);
-}
-
-.chip-label svg {
-  color: var(--c);
-  stroke-width: 2.2;
-}
-
-.chip-value {
-  max-width: 100%;
-  font-size: 14px;
-  font-weight: 650;
-  line-height: 1.35;
-  letter-spacing: -0.15px;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-
-.chip.warn .chip-value, .chip.warn svg {
-  color: var(--alert);
-}
-
-@media (max-width: 1000px) {
-  .chips {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    row-gap: 8px;
-  }
-
-  .chip:nth-child(3n + 1) { border-left: none; }
-  .chip {
-    padding-block: 0;
-  }
-}
-
-/* ---------- 空表示・スケルトン ---------- */
-
-.empty-icon {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--control-bg);
-  color: var(--text-3);
-}
-
-.empty p {
-  max-width: 360px;
-  margin: 0;
-  line-height: 1.6;
-}
-
-.shimmer {
-  background: linear-gradient(90deg, var(--control-bg) 0%, var(--control-hover) 50%, var(--control-bg) 100%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
-}
-
-@keyframes shimmer {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: -100% 0;
-  }
-}
-
-.skeleton-chips {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 22px;
-}
-
-.skeleton-chip {
-  width: 130px;
-  height: 40px;
-  border-radius: 20px;
-}
-
-.tile.skeleton {
-  gap: 10px;
-}
-
-.skeleton-circle {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  margin-bottom: 10px;
-}
-
-.skeleton-bar {
-  height: 11px;
-  border-radius: 6px;
-}
-
-.skeleton-line {
-  display: inline-block;
-  width: 70px;
-  height: 10px;
-  border-radius: 5px;
-  background: var(--control-bg);
-  vertical-align: middle;
-}
-
-/* ---------- 右クリックメニュー ---------- */
-
-.context-menu {
-  position: fixed;
-  z-index: 40;
-  min-width: 190px;
-  padding: 5px;
-  border-radius: 9px;
-  background: rgba(246, 246, 248, 0.86);
-  backdrop-filter: blur(24px) saturate(1.8);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.18);
-  animation: fade 0.1s ease-out;
-}
-
-@media (prefers-color-scheme: dark) {
-  .context-menu {
-    background: rgba(44, 44, 46, 0.86);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.15);
-  }
-}
-
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 26px;
-  padding: 0 10px 0 6px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  font-size: 13px;
-  text-align: left;
-}
-
-.menu-item:hover {
-  background: var(--accent);
-  color: #fff;
-}
-
-.menu-item.danger {
-  color: var(--danger);
-}
-
-.menu-item.danger:hover {
-  background: var(--danger);
-  color: #fff;
-}
-
-.menu-icon {
-  width: 16px;
-  display: grid;
-  place-items: center;
-}
-
-.menu-sep {
-  height: 1px;
-  margin: 4px 8px;
-  background: var(--separator);
-}
-
-/* ---------- 設定シートの追加分 ---------- */
-
-.group-row.column {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-}
-
-.select {
-  height: 26px;
-  min-width: 160px;
-  padding: 0 28px 0 10px;
-  border: 1px solid var(--separator);
-  border-radius: 7px;
-  background: var(--input-bg)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
-    no-repeat right 9px center;
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--text);
-  appearance: none;
-  -webkit-appearance: none;
-  outline: none;
-}
-
-.select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.hidden-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-/* ============================================================
    クイックパネル（タスクトレイ / メニューバー）
    ============================================================ */
 
@@ -305,7 +31,7 @@ html.mac:not(.vibrancy) .panel {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 44px;
+  height: 42px;
   flex-shrink: 0;
   padding: 0 8px 0 14px;
   border-bottom: 1px solid var(--separator);
@@ -320,11 +46,11 @@ html.mac:not(.vibrancy) .panel {
 .panel-body {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 10px 10px;
+  padding: 3px 10px 7px;
 }
 
 .panel-body h4 {
-  margin: 10px 4px 6px;
+  margin: 8px 4px 5px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-2);
@@ -340,8 +66,10 @@ html.mac:not(.vibrancy) .panel {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
-  padding: 0 11px 0 9px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 3px 11px 3px 9px;
+  overflow-wrap: anywhere;
   border: 1px solid var(--tile-border);
   border-radius: 14px;
   background: var(--group-bg);
@@ -350,11 +78,12 @@ html.mac:not(.vibrancy) .panel {
 }
 
 .panel-scene svg {
+  flex: none;
   color: #ff6b35;
 }
 
 .panel-scene:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--accent-solid);
   border-color: var(--accent);
   color: #fff;
 }
@@ -376,9 +105,9 @@ html.mac:not(.vibrancy) .panel {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  min-height: 50px;
-  padding: 7px 10px;
+  gap: 8px 10px;
+  min-height: 44px;
+  padding: 4px 10px;
 }
 
 .qrow + .qrow {
@@ -431,7 +160,12 @@ html.mac:not(.vibrancy) .panel {
 }
 
 .qrow.warn .qsub {
-  color: var(--c-climate);
+  color: var(--alert);
+}
+
+.qaction .battery.low {
+  margin-right: 3px;
+  font-size: 11px;
 }
 
 .qaction {
@@ -496,9 +230,13 @@ html.mac:not(.vibrancy) .panel {
 
 .panel-empty p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .panel-msg {
+  max-height: 30%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   margin: 0 10px 8px;
   padding: 8px 10px;
   border-radius: 8px;
@@ -516,17 +254,15 @@ html.mac:not(.vibrancy) .panel {
   color: #248a3d;
 }
 
-@media (prefers-color-scheme: dark) {
-  .panel-msg.info {
-    color: #30d158;
-  }
+:where([data-theme="dark"]) .panel-msg.info {
+  color: #30d158;
 }
 
 .panel-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 42px;
+  height: 40px;
   flex-shrink: 0;
   padding: 0 8px 0 6px;
   border-top: 1px solid var(--separator);

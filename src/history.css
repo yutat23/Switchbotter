@@ -1,0 +1,181 @@
+/* ---------- 環境の履歴 ---------- */
+
+.sheet.history {
+  width: min(720px, calc(100% - 32px));
+}
+
+.history-title { min-width: 0; }
+.history .sheet-title .btn-row { flex: none; }
+.history .sheet-title h2 {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+.history-bar .select {
+  min-width: 128px;
+  width: auto;
+}
+
+.history-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 20px 0;
+}
+
+.history .sheet-content { padding-bottom: 0; }
+.history-samples { font-variant-numeric: tabular-nums; color: var(--text); margin-bottom: 3px; }
+.history-saved { color: var(--c-switch); font-weight: 600; }
+
+.history-stale {
+  opacity: 0.5;
+}
+
+.history-empty {
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.history .sheet-footer {
+  margin: 0;
+  padding: 12px 20px 15px;
+  line-height: 1.55;
+  border-top: 1px solid var(--separator);
+}
+
+.history-chart {
+  --series: #f47230;
+  padding: 12px 16px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-humidity { --series: #257de0; }
+.metric-co2 { --series: #00b894; }
+.metric-light { --series: #c18808; }
+
+:where([data-theme="dark"]) .history-chart { --series: #e76624; }
+:where([data-theme="dark"]) .metric-humidity { --series: #338ced; }
+:where([data-theme="dark"]) .metric-co2 { --series: #00a888; }
+:where([data-theme="dark"]) .metric-light { --series: #ffbd35; }
+
+.history-chart header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin-bottom: 6px;
+}
+
+.history-chart .row-title { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+.history-chart .row-title strong { font-size: 18px; letter-spacing: -0.3px; }
+.history-chart .series-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--series); }
+
+.history-plot {
+  position: relative;
+}
+
+.history-plot svg {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.history-plot svg:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.history-plot text {
+  font-size: 11px;
+  fill: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-plot .grid-line {
+  stroke: var(--separator);
+}
+
+.history-plot .crosshair {
+  stroke: var(--text-3);
+}
+
+.history-plot .series {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.history-plot circle {
+  fill: var(--series);
+  stroke: var(--group-bg);
+  stroke-width: 2;
+}
+
+.history-tip {
+  position: absolute;
+  top: -4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--sheet-bg);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.25);
+  font-size: 11.5px;
+  color: var(--text-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.history-tip strong {
+  color: var(--text);
+}
+
+.history-table {
+  overflow: auto;
+  max-height: min(54vh, 540px);
+}
+
+.history-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-table :is(th, td) {
+  padding: 7px 14px;
+  text-align: right;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.history-table th:first-child {
+  text-align: left;
+}
+
+.history-table thead th {
+  font-weight: 600;
+  vertical-align: top;
+  position: sticky;
+  top: 0;
+  background: var(--group-bg);
+  box-shadow: 0 1px var(--separator);
+}
+
+.history-table small {
+  display: block;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.history-table tbody tr {
+  border-top: 1px solid var(--separator);
+}
+.history-table tbody tr:hover { background: var(--control-bg); }

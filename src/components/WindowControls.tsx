@@ -13,11 +13,14 @@ type Kind = "close" | "min" | "max";
  */
 export function WindowControls({ placement }: { placement: "left" | "right" }) {
   const style = useWcStyle();
+  const active = !isMac && sideOf(style) === placement;
   const [focused, setFocused] = useState(() => document.hasFocus());
   const [maximized, setMaximized] = useState(false);
 
   // 非アクティブなウィンドウではボタンを淡く表示する
   useEffect(() => {
+    if (!active) return;
+    setFocused(document.hasFocus());
     const on = () => setFocused(true);
     const off = () => setFocused(false);
     window.addEventListener("focus", on);
@@ -26,11 +29,11 @@ export function WindowControls({ placement }: { placement: "left" | "right" }) {
       window.removeEventListener("focus", on);
       window.removeEventListener("blur", off);
     };
-  }, []);
+  }, [active]);
 
   // 最大化状態（Windows スタイルの「元に戻す」アイコン用）
   useEffect(() => {
-    if (!inTauri) return;
+    if (!active || !inTauri) return;
     const w = getCurrentWindow();
     let unlisten: (() => void) | undefined;
     let disposed = false;
@@ -41,10 +44,10 @@ export function WindowControls({ placement }: { placement: "left" | "right" }) {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [active]);
 
   const spacer = placement === "left" ? <div className="traffic-spacer" data-tauri-drag-region /> : null;
-  if (isMac || sideOf(style) !== placement) return spacer;
+  if (!active) return spacer;
 
   // 描画時ではなくクリック時に取得する（Tauri 外でも描画できるように）
   const actions: Record<Kind, () => void> = {
@@ -126,6 +129,7 @@ export function ControlsView({
         key={kind}
         type="button"
         className={`wcb wcb-${kind}`}
+        disabled={!inTauri}
         aria-label={labels[kind]}
         title={style === "mac" || style === "graphite" ? undefined : labels[kind]}
         onClick={actions?.[kind]}

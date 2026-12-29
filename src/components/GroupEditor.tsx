@@ -1,62 +1,62 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { isGroupableDevice, KIND_ICON, viewKey, type Category, type DeviceItem } from "../devices";
+import { makeMatcher, nameKey } from "../home";
+import type { StatusMap } from "../status";
 import { useI18n } from "../i18n";
 import { createGroupId, type DeviceGroup } from "../prefs";
 import { Icon } from "./Icon";
+import { Sheet } from "./Sheet";
 
 interface Props {
-  open: boolean;
-  /** null のときは新規作成、指定時は編集 */
-  group: DeviceGroup | null;
+  group?: DeviceGroup;
+  deleting?: boolean;
+  groups: DeviceGroup[];
   devices: DeviceItem[];
+  statuses: StatusMap;
+  roomName: (id: string) => string;
   onSave: (group: DeviceGroup) => void;
-  onDelete?: (id: string) => void;
+  onDelete: (id: string) => void;
   onClose: () => void;
 }
 
 const PICKER_CATEGORIES: Category[] = ["light", "switch", "curtain", "appliance"];
 
 /** グループの作成・編集シート */
-export function GroupEditor({ open, group, devices, onSave, onDelete, onClose }: Props) {
+export function GroupEditor({ group, deleting, groups, devices, statuses, roomName, onSave, onDelete, onClose }: Props) {
   const { t } = useI18n();
-  const [name, setName] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [name, setName] = useState(group?.name ?? "");
+  const [selected, setSelected] = useState(group?.deviceIds ?? []);
+  const [confirmDelete, setConfirmDelete] = useState(!!deleting);
+  const [search, setSearch] = useState("");
 
-  const candidates = useMemo(() => devices.filter(isGroupableDevice), [devices]);
-  const sections = useMemo(
-    () =>
-      PICKER_CATEGORIES.map((cat) => ({
-        cat,
-        items: candidates.filter((d) => d.category === cat),
-      })).filter((s) => s.items.length > 0),
-    [candidates],
-  );
+  if (confirmDelete && group) {
+    const cancel = deleting ? onClose : () => setConfirmDelete(false);
+    return (
+      <Sheet key="confirm" label={t("grp.delete")} onClose={cancel}>
+        <h2>{t("grp.delete")}</h2>
+        <p className="room-confirm">{t("grp.confirmDelete", { name: group.name })}</p>
+        <div className="btn-row">
+          <button className="pill" onClick={cancel}>{t("grp.cancel")}</button>
+          <button className="pill danger" onClick={() => { onDelete(group.id); onClose(); }}>{t("grp.delete")}</button>
+        </div>
+      </Sheet>
+    );
+  }
 
-  useEffect(() => {
-    if (!open) return;
-    setName(group?.name ?? "");
-    const valid = new Set(candidates.map((d) => d.deviceId));
-    setSelected((group?.deviceIds ?? []).filter((id) => valid.has(id)));
-    setConfirmDelete(false);
-  }, [open, group, candidates]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
+  const candidates = devices.filter((d) => isGroupableDevice(d)
+    && (d.kind !== "bot" || statuses[d.deviceId]?.data?.deviceMode === "switchMode"));
+  const valid = new Set(candidates.map((d) => d.deviceId));
+  const excluded = selected.filter((id) => !valid.has(id));
+  const duplicate = groups.some((g) => g.id !== group?.id && nameKey(g.name) === nameKey(name));
+  const match = makeMatcher(search);
+  const items = candidates.filter((d) => match(d.deviceName, d.deviceType, t(viewKey(d.category)), roomName(d.deviceId)));
+  const sections = PICKER_CATEGORIES.map((cat) => ({ cat, items: items.filter((d) => d.category === cat) }))
+    .filter((s) => s.items.length > 0);
   const selectedSet = new Set(selected);
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-  const canSave = name.trim().length > 0 && selected.length > 0;
+  const canSave = name.trim().length > 0 && !duplicate && selected.length > 0;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSave) return;
@@ -69,28 +69,38 @@ export function GroupEditor({ open, group, devices, onSave, onDelete, onClose }:
   };
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <form className="sheet group-editor" role="dialog" aria-label={t(group ? "grp.editTitle" : "grp.newTitle")} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+    <Sheet className="group-dialog" label={t(group ? "grp.editTitle" : "grp.newTitle")} onClose={onClose}>
+      <form className="group-editor" onSubmit={submit}>
         <h2>{t(group ? "grp.editTitle" : "grp.newTitle")}</h2>
 
         <label className="field">
           <span>{t("grp.name")}</span>
           <input
             className="text-input"
-            autoFocus
+            data-initial-focus
+            maxLength={64}
+            required
+            aria-invalid={duplicate}
             placeholder={t("grp.namePlaceholder")}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
+        {duplicate && <div className="err-text" role="alert">{t("grp.duplicate")}</div>}
 
         <div className="field group-picker-field">
           <div className="group-picker-head">
             <span>{t("grp.devices")}</span>
             <span className="muted">{t("grp.selectedCount", { n: selected.length })}</span>
           </div>
+          {(candidates.length > 6 || search) && (
+            <input className="text-input" type="search" aria-label={t("home.search")} placeholder={t("home.search")}
+              value={search} onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+            />
+          )}
           {sections.length === 0 ? (
-            <div className="group-picker-empty">{t("grp.noEligible")}</div>
+            <div className="group-picker-empty">{t(search ? "home.noMatch" : "grp.noEligible")}</div>
           ) : (
             <div className="group-picker-list">
               {sections.map((sec) => (
@@ -102,6 +112,7 @@ export function GroupEditor({ open, group, devices, onSave, onDelete, onClose }:
                       <button
                         key={d.deviceId}
                         type="button"
+                        aria-pressed={checked}
                         className={`group-picker-item${checked ? " checked" : ""}`}
                         onClick={() => toggle(d.deviceId)}
                       >
@@ -122,25 +133,21 @@ export function GroupEditor({ open, group, devices, onSave, onDelete, onClose }:
           )}
         </div>
 
-        <p className="group-editor-note">{t("grp.note")}</p>
+        {excluded.length ? (
+          <div className="group-excluded">
+            <span>{t("grp.excluded", { n: excluded.length })}</span>
+            <button type="button" className="pill" onClick={() => setSelected(selected.filter((id) => valid.has(id)))}>
+              {t("grp.removeExcluded")}
+            </button>
+          </div>
+        ) : <p className="group-editor-note">{t("grp.note")}</p>}
 
         <div className="sheet-footer">
           <div>
-            {group && onDelete && (
-              <button
-                type="button"
-                className={`pill${confirmDelete ? " danger" : ""}`}
-                onClick={() => {
-                  if (confirmDelete) {
-                    onDelete(group.id);
-                    onClose();
-                  } else {
-                    setConfirmDelete(true);
-                  }
-                }}
-              >
+            {group && (
+              <button type="button" className="pill danger" onClick={() => setConfirmDelete(true)}>
                 <Icon name="trash" size={14} />
-                {confirmDelete ? t("grp.deleteConfirm") : t("grp.delete")}
+                {t("grp.delete")}
               </button>
             )}
           </div>
@@ -154,6 +161,6 @@ export function GroupEditor({ open, group, devices, onSave, onDelete, onClose }:
           </div>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }

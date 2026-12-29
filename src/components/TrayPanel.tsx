@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { emit, listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   api,
   inTauri,
   isMac,
-  loadLocal,
-  saveLocal,
-  type DeviceCommandEvent,
+  parseDeviceList,
+  parseScenes,
   type DeviceList,
   type Scene,
-  type Status,
 } from "../api";
 import {
   acParam,
@@ -21,39 +19,41 @@ import {
   curtainCommand,
   curtainHasPosition,
   curtainPositionCommand,
-  DEFAULT_AC,
   fmtNum,
-  hasStatus,
-  irKeys,
+  isDualRelay,
+  isLowBattery,
   KIND_ICON,
   lightCapabilities,
   lightSwatchRgb,
+  meterSummary,
   parseColorTemp,
   parseRgb,
   powerPatch,
-  rememberLightMode,
   remoteKindOf,
   resolveLightMode,
   rgbToCss,
   summarize,
   toDeviceItem,
   toRemoteItem,
-  type AcState,
   type DeviceItem,
   type RemoteItem,
+  type StatusEntry,
 } from "../devices";
 import { useI18n } from "../i18n";
-import { CACHE, loadPrefs, sortByOrder, type DeviceGroup, type StatusCache } from "../prefs";
-import { Pill, Slider, Spinner, Toggle } from "./Controls";
-import { LockButton } from "./DeviceCard";
-import { summarizeGroup, type GroupCommandBuilder } from "./GroupCard";
+import { useIdleRelease } from "../idle";
+import { CACHE, cacheCatalog, loadPrefs, PREF_KEYS, readCatalog, sortByOrder, type DeviceGroup } from "../prefs";
+import { Pill, Slider, Spinner, StorageWarning, Toggle } from "./Controls";
+import { groupMembers, groupState, panelTargets, useCommands, type GroupCommandBuilder, type RunFn } from "../commands";
+import { statusQueue } from "../home";
+import { useDeviceStatus, type StatusMap } from "../status";
+import { useRemoteState } from "../useRemoteState";
+import { LockButton, RelayControls } from "./DeviceCard";
+import { GroupControls, groupLabel, summarizeGroup } from "./GroupCard";
 import { Icon } from "./Icon";
 import { LightControls } from "./LightControls";
 import { remoteSummary } from "./RemoteCard";
 import { ThermostatControls } from "./ThermostatControls";
-
-/** 状態のキャッシュがこれより古ければ、パネルを開いたときに取り直す */
-const STALE_MS = 2 * 60_000;
+import "../panel.css";
 
 /** タスクトレイ（メニューバー）から開くクイックパネル */
 export function TrayPanel() {
@@ -61,166 +61,162 @@ export function TrayPanel() {
   const errRef = useRef(err);
   errRef.current = err;
 
-  const [list, setList] = useState<DeviceList | null>(() => loadLocal(CACHE.list, null));
-  const [scenes, setScenes] = useState<Scene[]>(() => loadLocal(CACHE.scenes, []));
-  const [statuses, setStatuses] = useState<Record<string, Status>>(() => loadLocal<StatusCache>(CACHE.statuses, { at: 0, data: {} }).data);
+  const [list, setList] = useState<DeviceList | null>(null);
+  const currentList = useRef<DeviceList | null>(null);
+  const [scenes, setScenes] = useState<Scene[]>([]);
   const [prefs, setPrefs] = useState(loadPrefs);
-  const [busy, setBusy] = useState<Record<string, boolean>>({});
+  const { store, statuses } = useDeviceStatus({ reloadOnShow: true });
   const [refreshing, setRefreshing] = useState(false);
-  const [needsSetup, setNeedsSetup] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState<{ text: string; tone: "error" | "info" } | null>(null);
-
+  const messageTimer = useRef<ReturnType<typeof setTimeout>>();
+  const generation = useRef(0);
   const flash = useCallback((text: string, tone: "error" | "info" = "error") => {
+    clearTimeout(messageTimer.current);
     setMessage({ text, tone });
-    setTimeout(() => setMessage((m) => (m?.text === text ? null : m)), 4000);
+    messageTimer.current = setTimeout(() => setMessage(null), 4000);
   }, []);
+  const { run, runGroup, runScene, busy } = useCommands(store, flash);
+  useIdleRelease(refreshing || busy.size > 0, store.hasWork);
 
-  /** お気に入り（グループメンバー含む）の状態を取り直す */
-  const fetchFavorites = useCallback(async (l: DeviceList) => {
+  const reset = useCallback((error = "") => {
+    generation.current++;
+    store.reset();
+    currentList.current = null;
+    setList(null);
+    setScenes([]);
+    setLoadError(error);
+    setNeedsSetup(!error);
+    setRefreshing(false);
+    setMessage(null);
+  }, [store]);
+
+  const applyList = useCallback((devices: DeviceList, refresh: "force" | "stale" | "cache") => {
+    // 一覧の取得中にメイン画面で加えられた変更も反映する。
     const p = loadPrefs();
-    const favs = new Set(p.favorites);
-    const targetIds = new Set<string>(p.favorites);
-    p.groups.forEach((g) => {
-      if (favs.has(g.id)) g.deviceIds.forEach((id) => targetIds.add(id));
-    });
-    const targets = l.deviceList.map(toDeviceItem).filter((d) => targetIds.has(d.deviceId) && hasStatus(d));
-    const fetched: Record<string, Status> = {};
-    await Promise.all(
-      targets.map(async (d) => {
-        try {
-          fetched[d.deviceId] = await api.getStatus(d.deviceId);
-        } catch {
-          /* 個別のエラーは無視（キャッシュを表示し続ける） */
-        }
-      }),
-    );
-    setStatuses((s) => ({ ...s, ...fetched }));
-    const cache = loadLocal<StatusCache>(CACHE.statuses, { at: 0, data: {} });
-    saveLocal(CACHE.statuses, { at: Date.now(), data: { ...cache.data, ...fetched } });
-  }, []);
+    currentList.current = devices;
+    setList(devices);
+    setPrefs(p);
+    const targets = panelTargets(devices.deviceList.map(toDeviceItem), p);
+    store.setDevices(targets);
+    const stale = store.syncCache();
+    if (refresh === "cache") return;
+    return store.refresh(refresh === "force" ? statusQueue(targets, p) : stale);
+  }, [store]);
 
-  const reload = useCallback(
-    async (force = false) => {
-      reloadLang();
-      setPrefs(loadPrefs());
-      setScenes(loadLocal(CACHE.scenes, []));
-      const cache = loadLocal<StatusCache>(CACHE.statuses, { at: 0, data: {} });
-      setStatuses(cache.data);
-      try {
-        if (!(await api.hasCredentials())) {
-          setNeedsSetup(true);
-          return;
+  const reload = useCallback(async (force = false) => {
+    const seq = ++generation.current;
+    const active = () => seq === generation.current;
+    reloadLang();
+    setRefreshing(true);
+    setLoadError("");
+    let authorized = false;
+    try {
+      const signedIn = await api.hasCredentials();
+      if (!active()) return;
+      if (!signedIn) return reset();
+      authorized = true;
+      setNeedsSetup(false);
+      const cached = parseDeviceList(readCatalog(CACHE.list));
+      const savedScenes = parseScenes(readCatalog(CACHE.scenes));
+      if (!savedScenes) setScenes([]);
+      const updateScenes = async () => {
+        if (savedScenes && !force) return setScenes(savedScenes);
+        try {
+          const next = await api.getScenes();
+          if (active()) {
+            setScenes(next);
+            cacheCatalog(CACHE.scenes, next);
+          }
+        } catch (e) {
+          if (active()) flash(errRef.current(e));
         }
-        setNeedsSetup(false);
-        let l = loadLocal<DeviceList | null>(CACHE.list, null);
-        if (!l || force) {
-          l = await api.getDevices();
-          saveLocal(CACHE.list, l);
-        }
-        setList(l);
-        if (force || Date.now() - cache.at > STALE_MS) {
-          setRefreshing(true);
-          await fetchFavorites(l);
-        }
-      } catch (e) {
+      };
+      const updateDevices = async () => {
+        const l = !cached || force ? await api.getDevices() : cached;
+        if (!active()) return;
+        if (l !== cached) cacheCatalog(CACHE.list, l);
+        await applyList(l, force ? "force" : "stale");
+      };
+      await Promise.all([updateDevices(), updateScenes()]);
+    } catch (e) {
+      if (active()) {
+        if (!authorized || !currentList.current || !readCatalog(CACHE.list)) return reset(errRef.current(e));
         flash(errRef.current(e));
-      } finally {
-        setRefreshing(false);
       }
-    },
-    [fetchFavorites, reloadLang, flash],
-  );
+    } finally {
+      if (active()) setRefreshing(false);
+    }
+  }, [reloadLang, applyList, reset, flash]);
 
   useEffect(() => {
-    reload();
-    if (!inTauri) return;
     let unlisten: (() => void) | undefined;
     let disposed = false;
-    listen("tray-panel-opened", () => reload()).then((f) => (disposed ? f() : (unlisten = f)));
+    // 初回の表示イベントがスクリプトの読み込みより先でも一度だけ取得する。
+    if (inTauri) {
+      let opened = false;
+      listen("tray-panel-opened", () => {
+        if (disposed) return;
+        opened = true;
+        void reload();
+      }).then((f) => {
+        if (disposed) return f();
+        unlisten = f;
+        if (!opened && !document.hidden) void reload();
+      }).catch((e) => { if (!disposed) reset(errRef.current(e)); });
+    } else {
+      queueMicrotask(() => { if (!disposed) void reload(); });
+    }
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && api.hideTrayPanel();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || (e.key === CACHE.list && e.newValue === null)) return reset();
+      if (!currentList.current) return;
+      if (e.key === CACHE.scenes) {
+        setScenes(parseScenes(readCatalog(CACHE.scenes)) ?? []);
+        return;
+      }
+      if (e.key !== CACHE.list && !PREF_KEYS.some((key) => key === e.key)) return;
+      const next = e.key === CACHE.list ? parseDeviceList(readCatalog(CACHE.list)) : currentList.current;
+      if (next) void applyList(next, document.hasFocus() && !document.hidden ? "stale" : "cache");
+    };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("storage", onStorage);
     return () => {
       disposed = true;
+      generation.current++;
+      clearTimeout(messageTimer.current);
       unlisten?.();
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("storage", onStorage);
     };
-  }, [reload]);
-
-  const run: RunFn = async (id, command, parameter = "default", patch, physical = true, commandType = "command") => {
-    setBusy((b) => ({ ...b, [id]: true }));
-    try {
-      await api.sendCommand(id, command, parameter, commandType);
-      if (patch) setStatuses((s) => ({ ...s, [id]: { ...s[id], ...patch } }));
-      // メインウィンドウにも反映してもらう
-      if (inTauri) await emit("device-command", { id, patch, physical } satisfies DeviceCommandEvent);
-      return true;
-    } catch (e) {
-      flash(err(e));
-      return false;
-    } finally {
-      setBusy((b) => ({ ...b, [id]: false }));
-    }
-  };
-
-  const runGroup = async (groupId: string, targets: DeviceItem[], build: GroupCommandBuilder) => {
-    const jobs = targets
-      .map((d) => ({ d, cmd: build(d, statuses[d.deviceId] ?? {}) }))
-      .filter((x): x is { d: DeviceItem; cmd: NonNullable<ReturnType<GroupCommandBuilder>> } => !!x.cmd);
-    if (!jobs.length) return;
-    setBusy((b) => ({ ...b, [groupId]: true }));
-    let firstError: unknown;
-    try {
-      await Promise.all(
-        jobs.map(async ({ d, cmd }) => {
-          try {
-            await api.sendCommand(d.deviceId, cmd.command, cmd.parameter ?? "default", "command");
-            if (cmd.patch) setStatuses((s) => ({ ...s, [d.deviceId]: { ...s[d.deviceId], ...cmd.patch } }));
-            if (inTauri) await emit("device-command", { id: d.deviceId, patch: cmd.patch, physical: true } satisfies DeviceCommandEvent);
-          } catch (e) {
-            if (firstError === undefined) firstError = e;
-          }
-        }),
-      );
-      if (firstError !== undefined) flash(err(firstError));
-    } finally {
-      setBusy((b) => ({ ...b, [groupId]: false }));
-    }
-  };
-
-  const runScene = async (s: Scene) => {
-    setBusy((b) => ({ ...b, [s.sceneId]: true }));
-    try {
-      await api.executeScene(s.sceneId);
-      flash(t("home.sceneDone", { name: s.sceneName }), "info");
-    } catch (e) {
-      flash(err(e));
-    } finally {
-      setBusy((b) => ({ ...b, [s.sceneId]: false }));
-    }
-  };
+  }, [reload, reset, applyList]);
 
   // お気に入り（非表示を除き、メインと同じ並び順。グループも含む）
-  const hidden = new Set(prefs.hidden);
-  const favs = new Set(prefs.favorites);
-  const allDevices = (list?.deviceList ?? []).map(toDeviceItem);
-  const deviceById = new Map(allDevices.map((d) => [d.deviceId, d]));
-  const devices = allDevices.filter((d) => favs.has(d.deviceId) && !hidden.has(d.deviceId));
-  const remotes = (list?.infraredRemoteList ?? []).map(toRemoteItem).filter((r) => favs.has(r.deviceId) && !hidden.has(r.deviceId));
-  const favGroups = prefs.groups.filter((g) => favs.has(g.id));
-  type PanelItem =
-    | { kind: "device"; id: string; item: DeviceItem }
-    | { kind: "remote"; id: string; item: RemoteItem }
-    | { kind: "group"; id: string; item: DeviceGroup };
-  const items = sortByOrder<PanelItem>(
-    [
-      ...devices.map((item) => ({ kind: "device" as const, id: item.deviceId, item })),
-      ...remotes.map((item) => ({ kind: "remote" as const, id: item.deviceId, item })),
-      ...favGroups.map((item) => ({ kind: "group" as const, id: item.id, item })),
-    ],
-    (x) => x.id,
-    prefs.order,
-  );
-  const sortedScenes = sortByOrder(scenes, (s) => s.sceneId, prefs.order);
+  const { hidden, deviceById, items } = useMemo(() => {
+    const hidden = new Set(prefs.hidden);
+    const favs = new Set(prefs.favorites);
+    const allDevices = (list?.deviceList ?? []).map(toDeviceItem);
+    const deviceById = new Map(allDevices.map((d) => [d.deviceId, d]));
+    const devices = allDevices.filter((d) => favs.has(d.deviceId) && !hidden.has(d.deviceId));
+    const remotes = (list?.infraredRemoteList ?? []).map(toRemoteItem).filter((r) => favs.has(r.deviceId) && !hidden.has(r.deviceId));
+    const favGroups = prefs.groups.filter((g) => favs.has(g.id));
+    type PanelItem =
+      | { kind: "device"; id: string; item: DeviceItem }
+      | { kind: "remote"; id: string; item: RemoteItem }
+      | { kind: "group"; id: string; item: DeviceGroup };
+    const items = sortByOrder<PanelItem>(
+      [
+        ...devices.map((item) => ({ kind: "device" as const, id: item.deviceId, item })),
+        ...remotes.map((item) => ({ kind: "remote" as const, id: item.deviceId, item })),
+        ...favGroups.map((item) => ({ kind: "group" as const, id: item.id, item })),
+      ],
+      (x) => x.id,
+      prefs.order,
+    );
+    return { hidden, deviceById, items };
+  }, [list, prefs]);
+  const sortedScenes = useMemo(() => sortByOrder(scenes, (s) => s.sceneId, prefs.order), [scenes, prefs.order]);
 
   return (
     <div className={`panel${isMac ? " mac" : ""}`}>
@@ -232,8 +228,16 @@ export function TrayPanel() {
         </button>
       </header>
 
+      <StorageWarning />
       <div className="panel-body">
-        {needsSetup ? (
+        {needsSetup === null || (!needsSetup && !list && refreshing) ? (
+          <div className="panel-empty"><Spinner /></div>
+        ) : loadError ? (
+          <div className="panel-empty">
+            <p role="alert">{loadError}</p>
+            <button className="primary-btn compact" onClick={() => reload(true)}>{t("upd.retry")}</button>
+          </div>
+        ) : needsSetup ? (
           <div className="panel-empty">
             <p>{t("panel.needSetup")}</p>
             <button className="primary-btn compact" onClick={() => api.openMainWindow()}>{t("panel.openSetup")}</button>
@@ -245,8 +249,8 @@ export function TrayPanel() {
                 <h4>{t("view.scene")}</h4>
                 <div className="panel-scenes">
                   {sortedScenes.map((s) => (
-                    <button key={s.sceneId} className="panel-scene" disabled={busy[s.sceneId]} onClick={() => runScene(s)}>
-                      {busy[s.sceneId] ? <Spinner size={12} /> : <Icon name="sparkles" size={13} />}
+                    <button key={s.sceneId} className="panel-scene" disabled={busy.has(s.sceneId)} onClick={() => runScene(s)}>
+                      {busy.has(s.sceneId) ? <Spinner size={12} /> : <Icon name="sparkles" size={13} />}
                       {s.sceneName}
                     </button>
                   ))}
@@ -259,24 +263,23 @@ export function TrayPanel() {
                 <div className="qlist">
                   {items.map((x) => {
                     if (x.kind === "device") {
-                      return <DeviceRow key={x.id} d={x.item} s={statuses[x.id] ?? {}} busy={!!busy[x.id]} run={run} />;
+                      return <DeviceRow key={x.id} d={x.item} entry={statuses[x.id]} busy={busy.has(x.id)} run={run} onRetry={() => store.refresh([x.id])} />;
                     }
                     if (x.kind === "group") {
-                      const members = x.item.deviceIds
-                        .map((did) => deviceById.get(did))
-                        .filter((d): d is DeviceItem => !!d);
+                      const members = groupMembers(x.item.deviceIds, deviceById, hidden);
                       return (
                         <GroupRow
                           key={x.id}
                           g={x.item}
                           members={members}
                           statuses={statuses}
-                          busy={!!busy[x.id]}
+                          busy={busy.has(x.id) || members.some((d) => busy.has(d.deviceId))}
+                          onRetry={(ids) => store.refresh(ids)}
                           run={(targets, build) => runGroup(x.id, targets, build)}
                         />
                       );
                     }
-                    return <RemoteRow key={x.id} r={x.item} busy={!!busy[x.id]} run={run} />;
+                    return <RemoteRow key={x.id} r={x.item} busy={busy.has(x.id)} run={run} />;
                   })}
                 </div>
               ) : (
@@ -290,7 +293,7 @@ export function TrayPanel() {
         )}
       </div>
 
-      {message && <div className={`panel-msg ${message.tone}`}>{message.text}</div>}
+      {message && <div role={message.tone === "error" ? "alert" : "status"} className={`panel-msg ${message.tone}`}>{message.text}</div>}
 
       <footer className="panel-foot">
         <button className="panel-open" onClick={() => api.openMainWindow()}>
@@ -302,8 +305,6 @@ export function TrayPanel() {
     </div>
   );
 }
-
-type RunFn = (id: string, command: string, parameter?: unknown, patch?: Status, physical?: boolean, commandType?: string) => Promise<boolean>;
 
 function Row({ icon, cat, on, warn, name, sub, style, onIcon, children, below }: {
   icon: Parameters<typeof Icon>[0]["name"];
@@ -321,7 +322,7 @@ function Row({ icon, cat, on, warn, name, sub, style, onIcon, children, below }:
   return (
     <div className={`qrow ${cat.startsWith("cat-") ? cat : `cat-${cat}`}${on ? " on" : ""}${warn ? " warn" : ""}`} style={style}>
       {onIcon ? (
-        <button className="qicon clickable" onClick={onIcon}>
+        <button className="qicon clickable" aria-label={name} aria-pressed={on} onClick={onIcon}>
           <Icon name={icon} size={16} />
         </button>
       ) : (
@@ -331,7 +332,7 @@ function Row({ icon, cat, on, warn, name, sub, style, onIcon, children, below }:
       )}
       <div className="qtext">
         <div className="qname" title={name}>{name}</div>
-        <div className="qsub">{sub}</div>
+        <div className="qsub" title={typeof sub === "string" ? sub : undefined}>{sub}</div>
       </div>
       <div className="qaction">{children}</div>
       {below && <div className="qbelow">{below}</div>}
@@ -339,12 +340,26 @@ function Row({ icon, cat, on, warn, name, sub, style, onIcon, children, below }:
   );
 }
 
-function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolean; run: RunFn }) {
-  const { t } = useI18n();
+function DeviceRow({ d, entry, busy, run, onRetry }: {
+  d: DeviceItem; entry?: StatusEntry; busy: boolean; run: RunFn; onRetry: () => void;
+}) {
+  const { t, err } = useI18n();
+  if (!entry?.data || entry.confirming || entry.error != null || d.enableCloudService === false) {
+    const failed = entry?.error != null;
+    const sub = d.enableCloudService === false ? t("st.cloudOff") : failed ? err(entry.error)
+      : entry?.confirming ? t("st.confirming") : d.kind === "hub" ? d.deviceType : "…";
+    return (
+      <Row icon={KIND_ICON[d.kind]} cat={d.category} name={d.deviceName} on={false} warn={failed} sub={sub}>
+        {failed && <Pill icon="refresh" title={t("upd.retry")} disabled={entry.loading} onClick={onRetry} />}
+        {(entry?.loading || entry?.confirming) && <Spinner size={12} />}
+      </Row>
+    );
+  }
+  const s = entry.data;
   const sum = summarize(d, s, t);
-  const disabled = busy || d.enableCloudService === false;
+  const disabled = busy;
   const setPower = (v: boolean) => run(d.deviceId, v ? "turnOn" : "turnOff", "default", powerPatch(d, s, v));
-  const icon = d.kind === "lock" && !sum.on && s.lockState ? "unlock" : KIND_ICON[d.kind];
+  const icon = d.kind === "lock" && s.lockState === "unlocked" ? "unlock" : KIND_ICON[d.kind];
 
   let action: ReactNode = null;
   let below: ReactNode = null;
@@ -367,12 +382,10 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
             run(d.deviceId, c.command, c.parameter, c.patch);
           }}
           onColor={(rgb) => {
-            rememberLightMode(d.deviceId, "color");
             const c = colorCommand(rgb);
             run(d.deviceId, c.command, c.parameter, c.patch);
           }}
           onColorTemp={(k) => {
-            rememberLightMode(d.deviceId, "temp");
             const c = colorTempCommand(k);
             run(d.deviceId, c.command, c.parameter, c.patch);
           }}
@@ -383,10 +396,14 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
         <ThermostatControls deviceId={d.deviceId} s={s} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />
       );
     }
+  } else if (isDualRelay(d)) {
+    below = <RelayControls device={d} s={s} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />;
   } else if (d.kind === "bot") {
     action = <Pill disabled={disabled} onClick={() => run(d.deviceId, "press")}>{t("dev.press")}</Pill>;
   } else if (d.kind === "lock") {
-    action = <LockButton compact locked={sum.on} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />;
+    action = s.lockState === "locked" || s.lockState === "unlocked"
+      ? <LockButton compact locked={sum.on} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />
+      : <Pill icon="refresh" title={t("menu.refresh")} disabled={entry.loading} onClick={onRetry} />;
   } else if (d.kind === "curtain") {
     const move = (open: boolean) => {
       const c = curtainCommand(d.deviceType, open);
@@ -417,7 +434,7 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
         />
       );
     }
-  } else if (d.kind === "meter") {
+  } else if (d.kind === "meter" && Number.isFinite(s.temperature)) {
     action = <span className="qreadout">{fmtNum(s.temperature)}℃</span>;
   } else if (d.kind === "vacuum") {
     const s1 = d.deviceType.startsWith("Robot Vacuum Cleaner S1");
@@ -447,11 +464,18 @@ function DeviceRow({ d, s, busy, run }: { d: DeviceItem; s: Status; busy: boolea
       on={sum.on}
       warn={sum.warn}
       name={d.deviceName}
-      sub={busy ? t("panel.sending") : sum.sub || d.deviceType}
+      sub={busy ? t("panel.sending") : d.kind === "meter" && action
+        ? meterSummary(d, s, t, false) || d.deviceType
+        : sum.sub || d.deviceType}
       style={rowStyle}
       onIcon={sum.toggleable && !disabled ? () => setPower(!sum.on) : undefined}
       below={below}
     >
+      {isLowBattery(s) && (
+        <span className="battery low" title={t("dev.battery")}>
+          <Icon name="battery" size={14} />{s.battery}%
+        </span>
+      )}
       {action}
     </Row>
   );
@@ -462,16 +486,29 @@ function GroupRow({
   members,
   statuses,
   busy,
+  onRetry,
   run,
 }: {
   g: DeviceGroup;
   members: DeviceItem[];
-  statuses: Record<string, Status>;
+  statuses: StatusMap;
+  onRetry: (ids: string[]) => void;
   busy: boolean;
   run: (targets: DeviceItem[], build: GroupCommandBuilder) => void;
 }) {
   const { t } = useI18n();
-  const sum = summarizeGroup(members, (id) => statuses[id] ?? {});
+  const { failed, waiting } = groupState(members, statuses);
+  if (waiting || failed.length) {
+    return (
+      <Row icon="layers" cat="group" name={g.name} on={false} warn={!!failed.length}
+        sub={failed.length ? t("grp.unavailable", { n: failed.length }) : "…"}>
+        {failed.length ? <Pill icon="refresh" title={t("upd.retry")}
+          disabled={busy || failed.some((d) => statuses[d.deviceId].loading)}
+          onClick={() => onRetry(failed.map((d) => d.deviceId))} /> : <Spinner size={12} />}
+      </Row>
+    );
+  }
+  const sum = summarizeGroup(members, (id) => statuses[id]?.data ?? {});
   const disabled = busy || sum.members.length === 0;
   const toggleable = sum.toggleTargets.length > 0;
 
@@ -482,63 +519,13 @@ function GroupRow({
       patch: powerPatch(d, s, v),
     }));
 
-  let action: ReactNode = null;
-  let below: ReactNode = null;
-  if (toggleable) {
-    action = <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={t("dev.power", { name: g.name })} />;
-  } else if (sum.allCurtains) {
-    action = (
-      <>
-        <Pill icon="up" disabled={disabled} onClick={() => run(sum.curtainMembers, (d) => curtainCommand(d.deviceType, true))} title={t("dev.open")} />
-        <Pill icon="down" disabled={disabled} onClick={() => run(sum.curtainMembers, (d) => curtainCommand(d.deviceType, false))} title={t("dev.close")} />
-      </>
-    );
-  }
-
-  if (sum.lightMembers.length > 0) {
-    below = (
-      <LightControls
-        compact
-        caps={sum.lightCaps}
-        brightness={sum.brightness}
-        colorTemp={sum.colorTemp}
-        rgb={sum.rgb}
-        disabled={disabled}
-        onBrightness={(v) => {
-          const c = brightnessCommand(v);
-          run(sum.lightMembers, () => c);
-        }}
-        onColor={(rgb) => {
-          const c = colorCommand(rgb);
-          const colorLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).color);
-          colorLights.forEach((d) => rememberLightMode(d.deviceId, "color"));
-          run(colorLights, () => c);
-        }}
-        onColorTemp={(k) => {
-          const c = colorTempCommand(k);
-          const tempLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).colorTemp);
-          tempLights.forEach((d) => rememberLightMode(d.deviceId, "temp"));
-          run(tempLights, () => c);
-        }}
-      />
-    );
-  }
-
-  const sub =
-    sum.members.length === 0
-      ? t("grp.noMembers")
-      : sum.allCurtains
-        ? sum.onCount > 0
-          ? t("grp.nOpenOf", { on: sum.onCount, total: sum.totalCount })
-          : t("grp.allClosedCount", { total: sum.totalCount })
-        : toggleable
-          ? sum.onCount === 0
-            ? t("grp.allOffCount", { total: sum.totalCount })
-            : sum.onCount === sum.totalCount
-              ? t("grp.allOnCount", { total: sum.totalCount })
-              : t("grp.nOnOf", { on: sum.onCount, total: sum.totalCount })
-          : t("grp.memberCount", { n: sum.members.length });
-
+  const action = toggleable
+    ? <Toggle checked={sum.on} disabled={disabled} onChange={setPower} label={t("dev.power", { name: g.name })} />
+    : null;
+  const below = sum.curtainMembers.length || sum.lightMembers.length
+    ? <GroupControls sum={sum} disabled={disabled} onCommand={run} compact />
+    : null;
+  const sub = groupLabel(sum, t);
   const rowStyle: CSSProperties | undefined = sum.swatch
     ? ({ "--c": rgbToCss(sum.swatch), "--c-ink": contrastInk(sum.swatch) } as CSSProperties)
     : undefined;
@@ -562,20 +549,16 @@ function GroupRow({
 function RemoteRow({ r, busy, run }: { r: RemoteItem; busy: boolean; run: RunFn }) {
   const { t } = useI18n();
   const kind = remoteKindOf(r.remoteType);
-  const keys = irKeys(r.deviceId);
-  const [on, setOn] = useState<boolean>(() => loadLocal(keys.on, false));
-  const [ac, setAc] = useState<AcState>(() => loadLocal(keys.ac, DEFAULT_AC));
+  const { on, setOn, ac, setAc } = useRemoteState(r.deviceId);
 
   const power = async (v: boolean) => {
     if (kind === "ac") {
       const next = { ...ac, on: v };
       if (await run(r.deviceId, "setAll", acParam(next), undefined, false)) {
         setAc(next);
-        saveLocal(keys.ac, next);
       }
     } else if (await run(r.deviceId, v ? "turnOn" : "turnOff", "default", undefined, false)) {
       setOn(v);
-      saveLocal(keys.on, v);
     }
   };
 

@@ -19,13 +19,20 @@ Built with Tauri v2, React and TypeScript on top of the official SwitchBot API v
 </details>
 
 <details>
+<summary>Reading history and CSV export</summary>
+
+![Reading history](docs/screenshots/en/history.png)
+
+</details>
+
+<details>
 <summary>Settings</summary>
 
 ![Settings](docs/screenshots/en/settings.png)
 
 </details>
 
-<sub>Screenshots show demo data.</sub>
+<sub>Screenshots use demo data from this branch. The latest published release may look different.</sub>
 
 ## Download
 
@@ -36,57 +43,98 @@ Get the latest installer from [Releases](https://github.com/yutat23/Switchbotter
 | Windows 10 / 11 | `Switchbotter_<version>_x64-setup.exe` (or the `.msi`) |
 | macOS 10.15+ (Apple Silicon / Intel) | `Switchbotter_<version>_universal.dmg` |
 
-Once installed, the app updates itself (see [Auto-update](#auto-update)).
+Enter your [token and secret](#getting-your-token-and-secret) at first launch. The app will notify you of new versions. See [Auto-update](#auto-update) for distribution details.
 
-> The builds are not code-signed yet, so the OS warns you on first launch.
-> - **Windows**: if SmartScreen appears, click "More info" → "Run anyway".
-> - **macOS**: if the app "is damaged" or "cannot be opened", move it to Applications and run
->   `xattr -dr com.apple.quarantine /Applications/Switchbotter.app` in Terminal.
+> The installers do not have OS code signatures yet. If your OS displays a warning, verify the source and file before continuing. See [Development](#development) to build from source.
 
 ## Features
 
-- **Setup**: Connect by entering your token and secret. Credentials are stored in the OS credential store.
-- **Home** shows status summaries, scenes and favorites first. Each device appears once. Select a summary or a sidebar category to see all its devices, including favorites.
-- **Grid and list views** can be switched from the toolbar. Click a section heading on Home to collapse it. The app remembers both settings.
-- **Powered on** lists physical devices with an on/off control that report power on. IR remotes are excluded.
-- **Needs attention** collects low batteries (20% or less), unlocked or jammed locks, open doors, sensor alerts and failed status requests. Retry a failed request directly on its tile.
-- **Controls**: On/off, brightness, curtain open/close and position, lock/unlock (unlock requires a second press), robot vacuums, radiator thermostats (on/off, mode, target temperature in manual mode).
-- **IR remotes**: Air conditioners (temperature, mode, fan speed), TVs, lights and DIY remotes (send by button name).
-- **Scenes**: Run scenes created in the SwitchBot app.
-- **Auto-refresh**: Off / 1 / 5 / 15 / 30 minutes. No API calls are made while the window is hidden, unless background climate recording is on.
-- **Climate history**: Click the reading on a thermometer or radiator thermostat to see temperature, humidity and CO₂ over 24 hours, 7 days or 30 days, with min / average / max. Readings are recorded about every 10 minutes while the app is fetching status, and kept only on your PC for 90 days. To keep recording while the window is hidden, turn on "Record climate in background" in Settings (off by default).
-- **Reordering**: Drag and drop tiles and scenes; the order is saved.
-- **Favorites** can be added or removed with the star on each tile. The app fetches their status first, including members of favorite groups. Right-click a device to hide it and restore it in Settings.
-- **Quick panel**: Left-click the tray icon (menu bar on macOS) to control favorites and scenes. Right-click opens the menu.
-- **Runs in the background**: Closing the window keeps the app in the tray. Supports launch at login and prevents multiple instances.
-- **Keyboard shortcuts**:
-  - `Ctrl + Alt + S` (`⌘ ⌥ S` on macOS): show / hide the window from any app
-  - `Ctrl + R`: refresh all
-  - `Ctrl + F` searches the current view by name, type or category, including collapsed sections on Home.
-  - `Ctrl + ,`: settings
-- **Look & feel**: macOS-style design with translucent window effects (Mica on Windows 11, vibrancy on macOS) and dark mode.
-- **Window buttons**: Choose from Original (default), macOS, Graphite, Windows and GNOME styles on Windows / Linux. macOS uses the native buttons.
-- Remembers the window position and size.
-- **Auto-update**: Checks for new versions at launch and every 6 hours, then downloads, verifies and installs them in the background. You can also check manually or turn it off in Settings.
-- **Languages**: 日本語 / English / 简体中文 / 繁體中文 / 한국어 / Deutsch / Français. Follows the OS language by default and can be changed in Settings.
+### Home and rooms
+
+- **Home** summarizes temperatures, powered devices and locks. Choose a summary to see all devices in that category. Star devices and groups to put them in **Favorites**. Switchbotter fetches those devices first.
+- Under **Rooms**, select **New room**, name it and choose devices and IR remotes. Each device can belong to one room. Move it from **Unassigned** or from its tile menu. Drag rooms to reorder them or change the display order in the editor. Deleting a room preserves device history and groups.
+- **Room readings** show temperature, humidity, CO₂ and light levels, with 24-hour trends where readings are available. Choose a sensor for each measurement. Select the room name to control its devices or the warning to see devices that need attention.
+- **Powered on** shows physical devices that report being on. It excludes IR remotes.
+- **Needs attention** collects low batteries (20% or less), unlocked or jammed locks, open doors, sensor alerts and failed requests. Retry one device or just the devices that failed.
+- **Search** matches names, models, categories and rooms, including collapsed sections on Home. Separate terms with spaces to require all of them, for example `Bedroom light`. Search treats full-width and half-width forms alike and matches hiragana with katakana.
+
+### Controls
+
+- **Devices** support power, brightness, light color, curtain movement and position, locks, robot vacuums and radiator thermostats. The [Relay Switch 2PM](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/plugs-switches/relay-switch-2pm.md) has a separate control for each channel.
+- **Unlocking** requires two presses within three seconds. Moving focus away cancels confirmation. The lock shows a pending state until Switchbotter checks the result with the device.
+- **Groups** are created with the + button. In mixed groups, power, brightness and curtain controls apply only to compatible devices. Group actions exclude hidden devices, devices with cloud service off, press-mode Bots, dual-channel relays and locks.
+- **IR remotes** control air conditioners, TVs, lights and DIY remotes by button name. The app displays the last command sent. Run scenes created in the SwitchBot mobile app from **Scenes**.
+- **Quick panel** opens when you click the tray icon (menu bar on macOS). Use it to control favorites and run scenes. Closing the main window leaves the app running in the tray. Right-click the icon to quit.
+
+### History and refresh
+
+- Open **History** by choosing a measurement in a room or on a device tile. The chart and table show readings, minimums, averages and maximums over 24 hours, 7, 30 or 90 days. Use the arrow keys, Home and End to explore the chart.
+- **Save CSV** exports all measurements in the selected range. The app shows local times. The CSV uses UTC timestamps followed by temperature (°C), humidity (%), CO₂ (ppm), light level and its scale maximum. Missing readings are blank. Device names and IDs are omitted.
+- Light levels range from 1 to 20 on Hub 2 and the [Presence Sensor](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/sensors/presence-sensor.md), 1 to 10 on Hub 3 and Hub 4, and 1 to 100 on the [Home Climate Panel](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/climate-control/home-climate-panel.md). Sensors that report only bright or dim show their current state.
+- **Auto-refresh** runs every 1, 5, 15 or 30 minutes, or can be turned off. Periodic refresh pauses while the main window is hidden. Manual actions, opening the panel and checking command results can also use API calls.
+- **Recording** takes a sample when status is fetched, about once per 10 minutes at most. Readings stay on this computer for 90 days. **Disconnecting keeps local readings and rooms.** To remove readings, choose **Delete readings** in Settings before disconnecting.
+- Enable **Record environmental data in the background** to poll eligible sensors about every 10 minutes while the app runs in the tray, even with auto-refresh off. The app uses the last synced device list, skips hidden devices and devices with cloud service off, and avoids polling again when it has a recent reading. The setting is off by default. Recording pauses when the app exits or the computer sleeps.
+
+### Appearance and shortcuts
+
+- Switch between **grid and list** in the toolbar. Select a section heading to collapse it. Click a device name or right-click a tile to assign it to a room, hide it, refresh it or move it. Drag tiles and scenes to reorder them. Restore hidden devices in Settings.
+- Choose **System**, **Light** or **Dark**. On Windows, choose a window button style. The app remembers the window position, size, layout and order on this computer.
+- Choose Japanese, English, Simplified Chinese, Traditional Chinese, Korean, German or French. The default follows your system language.
+- **Launch at login** resumes background recording with your saved settings. The main window and quick panel each load only when you first open them.
+- **Save memory in the menu bar** (macOS) and **Save memory in the tray** (Windows) are on by default. The main window and quick panel each unload about five minutes after you close them and reload when reopened. Turn this setting off to keep both windows in memory. Background recording follows your recording preference either way.
+  - Minimizing to the Dock or taskbar and hiding the app with ⌘H on macOS keep the main window loaded.
+  - Windows stay loaded while settings, history or a menu is open, a room is selected, a search or edit is in progress, or a command awaits confirmation. The app also keeps any window with unsaved settings loaded. If it cannot read your credentials, the main window stays loaded.
+- **Update checks** run when Home loads and every six hours while it stays loaded. Select **Update** to download, verify the signature and install. You can check manually, turn off automatic checks or enable launch at login in Settings.
+
+| Action | Windows | macOS |
+| --- | --- | --- |
+| Show or hide the main window from any app | `Ctrl + Alt + S` | `⌘ ⌥ S` |
+| Refresh all | `Ctrl + R` | `⌘ R` |
+| Search the current view | `Ctrl + F` | `⌘ F` |
+| Settings | `Ctrl + ,` | `⌘ ,` |
+| Open the selected tile’s menu | `Shift + F10` | `Shift + F10` |
+| Navigate, choose or dismiss a menu item | `↑ ↓` / `Enter` / `Esc` | `↑ ↓` / `Enter` / `Esc` |
 
 ## Requirements
 
-- Node.js 18 or later
+To control BLE devices such as Bot or Curtain over the cloud, use a compatible SwitchBot Hub and enable Cloud Service for each device.
+
+To build from source, install the following tools.
+
+- Node.js 18, 20 or 22+
 - Rust (stable)
 - Windows: WebView2 (included in Windows 11) and Visual Studio C++ Build Tools
 - macOS: Xcode Command Line Tools
-- A SwitchBot Hub (required to control BLE devices such as Bot and Curtain via the cloud)
 
 ## Development
 
 ```bash
-npm install
-npm run tauri dev     # run the app with hot reload
-npm run tauri build   # build installers (src-tauri/target/release/bundle/)
+npm ci
+npm run dev                           # Start the browser demo server
+npm run tauri dev                     # Launch the desktop app
+npm run tauri build -- --no-bundle    # Build only the executable
 ```
 
-Opening the Vite dev server (http://localhost:1420, started by `npm run dev`) in a regular browser shows the UI with **demo data** (`src/mock.ts`).
+Open the demo at [localhost:1420](http://localhost:1420). It uses sample devices and readings from `src/mock.ts`. No credentials are needed and controls have no effect on real devices. Settings persist in the browser. Use a fresh private window to try the sample rooms from scratch.
+
+| What to try | Demo |
+| --- | --- |
+| Living room, bedroom, climate panel, presence sensor and dual relay | [Rooms and extra devices](http://localhost:1420/?rooms&extra&lang=en) |
+| Temperature, humidity and CO₂ charts, table and CSV | [History](http://localhost:1420/?rooms&lang=en#history) |
+| Retry failed requests | [Offline devices](http://localhost:1420/?rooms&offline=L2,M1&lang=en) |
+| Favorites and scenes | [Quick panel](http://localhost:1420/?lang=en#tray) |
+| Retry reading credentials and see first-run setup | [Retry and start the demo](http://localhost:1420/?keychain-error&setup&lang=en) |
+
+### Tests and builds
+
+```bash
+npm test
+npm run build
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+```
+
+Frontend tests cover rooms, search, history, command verification, cross-window state, idle window unloading, translations and permissions. Rust tests use temporary directories and sample data. On macOS they also check when the idle timer starts and stops. To create installers in `src-tauri/target/release/bundle/`, run `npm run tauri build` with the release signing key configured.
 
 ### Updating screenshots
 
@@ -141,21 +189,35 @@ src/                     Frontend (React)
   api.ts                 Calls to Rust commands and API types
   devices.ts             Device kinds, categories and status summaries
   home.ts                Home sections, filters and status request order
-  history.ts             Climate history statistics and axis helpers
-  prefs.ts               Favorites, hidden devices and ordering
+  useHomeData.ts         Device lists, auto-refresh and recording preferences
+  useHistory.ts          Shared chart data and notifications for new readings
+  idle.ts                Idle window unloading and unsaved edit protection
+  status.ts              Status queue, command verification and shared cache
+  commands.ts            Device, group and scene actions
+  useRemoteState.ts      IR remote and thermostat settings
+  history.ts             Charts, table statistics and CSV export
+  storage.ts             Local settings and retries
+  theme.ts               Appearance and system theme changes
+  rooms.ts               Room membership and sensor selection
+  prefs.ts               Rooms, favorites, hidden devices and ordering
   windowControls.ts      Window button style setting
   updater.ts             Update checks, download and install
   mock.ts                Demo data for browser previews
   i18n/                  Translations
   components/
-    Home.tsx             Main view (fetching, auto-refresh, commands)
+    Home.tsx             Main view and tile menus
+    GroupEditor.tsx      Group membership and editing
+    Sheet.tsx            Dialogs and focus management
+    RoomTrend.tsx        Per-room trends over the last 24 hours
     DeviceCard.tsx       Tile for a physical device
-    HistorySheet.tsx     Climate history (charts and table)
+    Rooms.tsx            Room monitoring and per-room device views
+    RoomEditor.tsx       Room editing and device assignment
+    HistorySheet.tsx     Reading history (charts and table)
     ThermostatControls.tsx  Thermostat mode and target temperature
     RemoteCard.tsx       Tile for an IR remote
     Onboarding.tsx       First-run setup
     Settings.tsx         Settings sheet
-    SortableGrid.tsx     Drag-and-drop grid (@dnd-kit)
+    SortableGrid.tsx     Drag-and-drop grid and item menus
     TrayPanel.tsx        Tray quick panel (same frontend in a separate window)
     UpdateBanner.tsx     "New version available" notification
     WindowControls.tsx   Close / minimize / maximize buttons
@@ -163,8 +225,14 @@ src-tauri/               Backend (Rust)
   src/switchbot.rs       API client (HMAC-SHA256 signing)
   src/credentials.rs     Credential storage (keyring)
   src/error.rs           Error codes returned to the frontend
-  src/history.rs         Climate history storage and background recording schedule
+  src/history.rs         Reading storage and background recording schedule
+  src/export.rs          CSV validation and native save dialog
+  src/operations.rs      Concurrent command guards
+  capabilities/          Permissions for each window
+  permissions/           Command allowlists
   src/lib.rs             Tauri commands, tray, shortcuts, window effects
+  src/macos_idle.rs      Timer for unloading idle windows on macOS
+tests/                   Frontend and permission tests
 scripts/
   sync-version.mjs       Copies the version to Cargo.toml (run by npm version)
   screenshots.ps1        Captures the README screenshots
@@ -172,10 +240,10 @@ scripts/
   release.yml            Builds installers and automatically publishes a release on tag push
 ```
 
-All API requests and signing happen in Rust, so the secret is never exposed to the WebView (JavaScript).
+At setup, Rust verifies the token and secret entered in the form and stores them in Windows Credential Manager or macOS Keychain. Credentials stay out of browser local storage. Rust signs API requests. [Tauri capabilities](https://v2.tauri.app/security/capabilities/) restrict account changes, reading history, exporting or deleting readings, autostart settings and updates to the main window.
 
 ## Notes
 
-- The SwitchBot API allows 10,000 calls per day. Settings shows the estimated daily usage.
+- Check the [SwitchBot API](https://github.com/OpenWonderLabs/SwitchBotAPI) usage limits. Settings estimates the calls for auto-refresh and background recording. Actual usage depends on manual actions and how long you keep the window open.
 - IR remotes cannot report their state, so the app shows the last command sent.
 - `macOSPrivateApi` is enabled for transparent windows on macOS, which means the app cannot be submitted to the Mac App Store (regular distribution is fine).

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   COLOR_PRESETS,
@@ -46,6 +46,8 @@ export function LightControls({
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const close = useCallback(() => setOpen(false), []);
 
   const hasTint = caps.color || caps.colorTemp;
   const activeSwatch = colorTemp !== null ? kelvinToRgb(colorTemp) : rgb;
@@ -70,6 +72,7 @@ export function LightControls({
                       disabled={disabled}
                       title={`${t(p.key)} (${p.kelvin}K)`}
                       aria-label={`${t(p.key)} (${p.kelvin}K)`}
+                      aria-pressed={active}
                       onClick={() => onColorTemp(p.kelvin)}
                     />
                   );
@@ -84,6 +87,7 @@ export function LightControls({
                       style={{ background: rgbToCss(c) }}
                       disabled={disabled}
                       aria-label={rgbToHex(c)}
+                      aria-pressed={active}
                       onClick={() => onColor(c)}
                     />
                   );
@@ -95,6 +99,9 @@ export function LightControls({
             type="button"
             className={`light-picker-btn${open ? " open" : ""}`}
             disabled={disabled}
+            aria-haspopup={compact ? undefined : "dialog"}
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
             title={t(caps.color ? "light.color" : "light.temp")}
             onClick={() => setOpen((o) => !o)}
           >
@@ -109,26 +116,23 @@ export function LightControls({
       )}
 
       {open && hasTint && compact && (
-        <div className="light-inline-panel" data-no-dnd>
+        <div id={panelId} className="light-inline-panel" data-no-dnd>
           <LightPickerBody
             caps={caps}
             colorTemp={colorTemp}
             rgb={rgb}
             disabled={disabled}
-            onColor={(c) => {
-              onColor(c);
-            }}
-            onColorTemp={(k) => {
-              onColorTemp(k);
-            }}
+            onColor={onColor}
+            onColorTemp={onColorTemp}
           />
         </div>
       )}
 
       {open && hasTint && !compact && (
         <LightPopover
+          id={panelId}
           anchorRef={triggerRef}
-          onClose={() => setOpen(false)}
+          onClose={close}
           caps={caps}
           colorTemp={colorTemp}
           rgb={rgb}
@@ -142,6 +146,7 @@ export function LightControls({
 }
 
 function LightPopover({
+  id,
   anchorRef,
   onClose,
   caps,
@@ -151,6 +156,7 @@ function LightPopover({
   onColor,
   onColorTemp,
 }: {
+  id: string;
   anchorRef: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   caps: LightCaps;
@@ -160,6 +166,7 @@ function LightPopover({
   onColor: (rgb: Rgb) => void;
   onColorTemp: (kelvin: number) => void;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number; ready: boolean }>({ left: 0, top: 0, ready: false });
 
@@ -167,49 +174,69 @@ function LightPopover({
     const anchor = anchorRef.current;
     const el = ref.current;
     if (!anchor || !el) return;
-    const ar = anchor.getBoundingClientRect();
-    const pr = el.getBoundingClientRect();
-    const margin = 10;
-    let left = ar.right - pr.width;
-    if (left < margin) left = margin;
-    if (left + pr.width > window.innerWidth - margin) left = window.innerWidth - pr.width - margin;
+    const place = () => {
+      const ar = anchor.getBoundingClientRect();
+      const pr = el.getBoundingClientRect();
+      const left = Math.max(10, Math.min(ar.right - pr.width, window.innerWidth - pr.width - 10));
+      const top = ar.bottom + 6 + pr.height <= window.innerHeight - 10
+        ? ar.bottom + 6 : Math.max(10, ar.top - pr.height - 6);
+      setPos({ left, top, ready: true });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    // Tab で画面外のボタンに移動した直後のスクロールでも、開いたパネルを維持する。
+    const onScroll = (event: Event) => {
+      if (el.contains(event.target as Node)) return;
+      const box = anchor.getBoundingClientRect();
+      const view = anchor.closest(".content")?.getBoundingClientRect();
+      if (box.bottom <= (view?.top ?? 0) || box.top >= (view?.bottom ?? window.innerHeight)) onClose();
+      else place();
+    };
+    window.addEventListener("resize", place);
+    document.addEventListener("scroll", onScroll, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+      document.removeEventListener("scroll", onScroll, true);
+    };
+  }, [anchorRef, onClose]);
 
-    let top = ar.bottom + 6;
-    if (top + pr.height > window.innerHeight - margin) {
-      top = Math.max(margin, ar.top - pr.height - 6);
-    }
-    setPos({ left, top, ready: true });
-  }, [anchorRef]);
+  useLayoutEffect(() => {
+    if (!pos.ready) return;
+    ref.current?.querySelector<HTMLElement>('button:not(:disabled, [tabindex="-1"]), input:enabled')
+      ?.focus({ preventScroll: true });
+  }, [pos.ready]);
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
+    const onOutside = (e: Event) => {
       const target = e.target as Node | null;
       if (!target) return;
       if (ref.current?.contains(target) || anchorRef.current?.contains(target)) return;
       onClose();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    const onScroll = (e: Event) => {
-      if (ref.current?.contains(e.target as Node)) return;
+      if (e.key !== "Escape") return;
+      e.preventDefault();
       onClose();
+      anchorRef.current?.focus({ preventScroll: true });
     };
-    window.addEventListener("mousedown", onDown);
+    window.addEventListener("pointerdown", onOutside);
+    window.addEventListener("focusin", onOutside);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("resize", onClose);
-    document.addEventListener("scroll", onScroll, true);
     return () => {
-      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("pointerdown", onOutside);
+      window.removeEventListener("focusin", onOutside);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", onClose);
-      document.removeEventListener("scroll", onScroll, true);
     };
   }, [anchorRef, onClose]);
 
   return createPortal(
     <div
+      id={id}
       ref={ref}
+      role="dialog"
+      aria-label={t(caps.color ? "light.color" : "light.temp")}
       className="light-popover"
       style={{ left: pos.left, top: pos.top, visibility: pos.ready ? "visible" : "hidden" }}
       data-no-dnd
@@ -262,6 +289,7 @@ function LightPickerBody({
     <div className="light-picker-body">
       {caps.color && caps.colorTemp && (
         <Segmented
+          label={t("light.color")}
           options={[
             { value: "temp" as const, label: t("light.temp") },
             { value: "color" as const, label: t("light.color") },
@@ -292,6 +320,7 @@ function LightPickerBody({
                   key={p.kelvin}
                   type="button"
                   className={`temp-preset${active ? " active" : ""}`}
+                  aria-pressed={active}
                   disabled={disabled}
                   onClick={() => onColorTemp(p.kelvin)}
                 >
@@ -317,6 +346,7 @@ function LightPickerBody({
                   style={{ background: rgbToCss(c) }}
                   disabled={disabled}
                   aria-label={rgbToHex(c)}
+                  aria-pressed={active}
                   onClick={() => {
                     setCustomHex(rgbToHex(c));
                     onColor(c);
@@ -329,6 +359,7 @@ function LightPickerBody({
             <label className="color-input-wrap" title={t("light.custom")}>
               <input
                 type="color"
+                aria-label={t("light.custom")}
                 value={customHex}
                 disabled={disabled}
                 onChange={(e) => setCustomHex(e.target.value)}

@@ -1,38 +1,44 @@
 import { useEffect, useState } from "react";
 import { api, isMac } from "../api";
-import { LANGS, useI18n, type LangSetting } from "../i18n";
+import { LANGS, useI18n, type LangSetting, type MessageKey } from "../i18n";
+import { INTERVALS } from "../prefs";
+import { releaseEnabled, setReleaseEnabled, supportsIdleRelease } from "../idle";
+import { setTheme, useTheme, type Theme } from "../theme";
 import { APP_VERSION, checkForUpdate, installUpdate, setAutoCheck, useUpdater } from "../updater";
 import { setWcStyle, useWcStyle, WC_STYLES } from "../windowControls";
-import { Segmented, Spinner, Toggle } from "./Controls";
-import { Icon } from "./Icon";
+import { moveRadio, Segmented, Spinner, StorageWarning, Toggle } from "./Controls";
+import { Icon, type IconName } from "./Icon";
+import { Sheet } from "./Sheet";
 import { ControlsView } from "./WindowControls";
 
 interface Props {
-  open: boolean;
   interval: number;
   statusDeviceCount: number;
   historyDeviceCount: number;
-  historyBackground: boolean;
+  historyBackground: boolean | undefined;
+  historyBusy: boolean;
+  historyError: unknown;
   onHistoryBackgroundChange: (v: boolean) => void;
-  onClearHistory: () => void;
+  onRetryHistory: () => void;
+  onClearHistory: () => Promise<void>;
   hiddenItems: { id: string; name: string }[];
   onIntervalChange: (min: number) => void;
   onUnhide: (id: string) => void;
-  onResetOrder: () => void;
-  onLogout: () => void;
+  onResetOrder: () => boolean;
+  onLogout: () => Promise<void>;
   onClose: () => void;
 }
 
-const INTERVALS = [0, 1, 5, 15, 30];
-
 /** macOS のシート風の設定ダイアログ */
 export function Settings({
-  open,
   interval,
   statusDeviceCount,
   historyDeviceCount,
   historyBackground,
+  historyBusy,
+  historyError,
   onHistoryBackgroundChange,
+  onRetryHistory,
   onClearHistory,
   hiddenItems,
   onIntervalChange,
@@ -43,27 +49,27 @@ export function Settings({
 }: Props) {
   const { t, err, lang, setting, setSetting } = useI18n();
   const wcStyle = useWcStyle();
+  const theme = useTheme();
   const { state: upd, autoCheck } = useUpdater();
-  const [confirmLogout, setConfirmLogout] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
   const [autostart, setAutostart] = useState<boolean | null>(null);
+  const [autostartBusy, setAutostartBusy] = useState(false);
   const [autostartError, setAutostartError] = useState("");
+  const [releaseIdle, setReleaseIdle] = useState(releaseEnabled);
 
   useEffect(() => {
-    if (!open) {
-      setConfirmLogout(false);
-      setConfirmClear(false);
-      return;
-    }
-    api.getAutostart().then(setAutostart).catch(() => setAutostart(null));
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
+    setAutostartError("");
+    let disposed = false;
+    api.getAutostart().then((v) => { if (!disposed) setAutostart(v); }).catch((e) => {
+      if (!disposed) {
+        setAutostart(null);
+        setAutostartError(err(e));
+      }
+    });
+    return () => { disposed = true; };
+  }, []);
   const perDay = interval ? Math.round((1440 / interval) * statusDeviceCount) : 0;
   const tray = t(isMac ? "common.trayMac" : "common.trayWin");
+  const releaseLabel = t(isMac ? "set.releaseIdleMac" : "set.releaseIdle");
   const mod = isMac ? "⌘" : "Ctrl+";
 
   // アップデートの状態を1行で表す
@@ -89,19 +95,27 @@ export function Settings({
   const canInstall = upd.phase === "available" || (upd.phase === "error" && upd.kind === "install");
 
   const changeAutostart = async (v: boolean) => {
+    if (autostartBusy) return;
+    setAutostartBusy(true);
     setAutostartError("");
     try {
       await api.setAutostart(v);
       setAutostart(v);
     } catch (e) {
       setAutostartError(err(e));
+    } finally {
+      setAutostartBusy(false);
     }
   };
 
   return (
-    <div className="sheet-backdrop" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label={t("set.title")} onClick={(e) => e.stopPropagation()}>
+    <Sheet className="settings" label={t("set.title")} onClose={onClose}>
+      <div className="sheet-title">
         <h2>{t("set.title")}</h2>
+        <button className="primary-btn compact" onClick={onClose}>{t("set.done")}</button>
+      </div>
+      <StorageWarning />
+      <div className="sheet-content">
 
         <section className="group">
           <div className="group-row">
@@ -109,7 +123,7 @@ export function Settings({
               <div className="row-title">{t("set.language")}</div>
               <div className="row-sub">{t("set.languageSub")}</div>
             </div>
-            <select className="select" value={setting} onChange={(e) => setSetting(e.target.value as LangSetting)}>
+            <select className="select" aria-label={t("set.language")} value={setting} onChange={(e) => setSetting(e.target.value as LangSetting)}>
               <option value="system">{t("set.langSystem")}</option>
               {LANGS.map((l) => (
                 <option key={l.code} value={l.code}>
@@ -118,6 +132,21 @@ export function Settings({
               ))}
             </select>
           </div>
+          <div className="group-row">
+            <div>
+              <div className="row-title">{t("set.theme")}</div>
+            </div>
+            <Segmented<Theme>
+              label={t("set.theme")}
+              options={[
+                { value: "system", label: t("set.themeSystem") },
+                { value: "light", label: t("set.light") },
+                { value: "dark", label: t("set.dark") },
+              ]}
+              value={theme}
+              onChange={setTheme}
+            />
+          </div>
           {/* macOS ではネイティブのボタンを使うため、選択肢は Windows / Linux のみ */}
           {!isMac && (
             <div className="group-row column">
@@ -125,12 +154,14 @@ export function Settings({
                 <div className="row-title">{t("set.wc")}</div>
                 <div className="row-sub">{t("set.wcSub")}</div>
               </div>
-              <div className="wc-picker" role="radiogroup">
-                {WC_STYLES.map((s) => (
+              <div className="wc-picker" role="radiogroup" aria-label={t("set.wc")}>
+                {WC_STYLES.map((s, index) => (
                   <button
                     key={s.id}
                     role="radio"
+                    tabIndex={wcStyle === s.id ? 0 : -1}
                     aria-checked={wcStyle === s.id}
+                    onKeyDown={(e) => moveRadio(e, index, WC_STYLES.length, (i) => setWcStyle(WC_STYLES[i].id))}
                     className={`wc-option${wcStyle === s.id ? " active" : ""}`}
                     onClick={() => setWcStyle(s.id)}
                   >
@@ -154,6 +185,7 @@ export function Settings({
               </div>
             </div>
             <Segmented
+              label={t("set.refresh")}
               options={INTERVALS.map((v) => ({ value: v, label: v ? t("set.min", { n: v }) : t("set.off") }))}
               value={interval}
               onChange={onIntervalChange}
@@ -163,28 +195,29 @@ export function Settings({
         </section>
 
         <section className="group">
-          <div className="group-row">
+          <div className="group-row" aria-busy={historyBusy || (historyBackground == null && historyError == null)}>
             <div>
               <div className="row-title">{t("set.history")}</div>
-              <div className="row-sub">{t("set.historySub", { n: (historyDeviceCount * 144).toLocaleString(lang) })}</div>
+              {historyBackground != null && (
+                <div className="row-sub">
+                  {t("set.historySub", { count: historyDeviceCount, n: (historyDeviceCount * 144).toLocaleString(lang) })}
+                </div>
+              )}
             </div>
-            <Toggle checked={historyBackground} onChange={onHistoryBackgroundChange} label={t("set.history")} />
+            {historyBackground != null ? (
+              <Toggle checked={historyBackground} disabled={historyBusy} onChange={onHistoryBackgroundChange} label={t("set.history")} />
+            ) : historyError != null ? (
+              <button type="button" className="pill" onClick={onRetryHistory}>{t("upd.retry")}</button>
+            ) : <Spinner />}
           </div>
+          {historyError != null && <div className="group-row warn" role="alert">{err(historyError)}</div>}
           <div className="group-row">
             <div>
               <div className="row-title">{t("set.historyData")}</div>
               <div className="row-sub">{t("set.historyDataSub")}</div>
             </div>
-            <button
-              className={`pill ${confirmClear ? "danger" : ""}`}
-              onClick={() => {
-                if (confirmClear) onClearHistory();
-                setConfirmClear(!confirmClear);
-              }}
-            >
-              <Icon name="trash" size={14} />
-              {t(confirmClear ? "set.historyClearConfirm" : "set.historyClear")}
-            </button>
+            <SettingsAction icon="trash" label="set.historyClear" confirm="set.historyClearConfirm"
+              success="hist.cleared" run={onClearHistory} />
           </div>
         </section>
 
@@ -197,8 +230,20 @@ export function Settings({
                 {autostartError && <span className="err-text"> — {autostartError}</span>}
               </div>
             </div>
-            <Toggle checked={!!autostart} disabled={autostart === null} onChange={changeAutostart} label={t("set.autostart")} />
+            <Toggle checked={!!autostart} disabled={autostart === null || autostartBusy} onChange={changeAutostart} label={t("set.autostart")} />
           </div>
+          {supportsIdleRelease && (
+            <div className="group-row">
+              <div>
+                <div className="row-title">{releaseLabel}</div>
+                <div className="row-sub">{t("set.releaseIdleSub")}</div>
+              </div>
+              <Toggle checked={releaseIdle} label={releaseLabel} onChange={(enabled) => {
+                setReleaseEnabled(enabled);
+                setReleaseIdle(enabled);
+              }} />
+            </div>
+          )}
           <div className="group-row">
             <div>
               <div className="row-title">{t("set.shortcut")}</div>
@@ -220,9 +265,7 @@ export function Settings({
               <div className="row-title">{t("set.order")}</div>
               <div className="row-sub">{t("set.orderSub")}</div>
             </div>
-            <button className="pill" onClick={onResetOrder}>
-              {t("set.reset")}
-            </button>
+            <SettingsAction label="set.reset" success="home.orderReset" run={onResetOrder} />
           </div>
           <div className="group-row column">
             <div>
@@ -276,13 +319,7 @@ export function Settings({
               <div className="row-title">{t("set.account")}</div>
               <div className="row-sub">{t("set.accountSub")}</div>
             </div>
-            <button
-              className={`pill ${confirmLogout ? "danger" : ""}`}
-              onClick={() => (confirmLogout ? onLogout() : setConfirmLogout(true))}
-            >
-              <Icon name="logout" size={14} />
-              {confirmLogout ? t("set.logoutConfirm") : t("set.logout")}
-            </button>
+            <SettingsAction icon="logout" label="set.logout" confirm="set.logoutConfirm" run={onLogout} />
           </div>
         </section>
 
@@ -290,9 +327,56 @@ export function Settings({
           <span className="muted">
             Switchbotter {APP_VERSION} · {t("set.keys", { r: `${mod}R`, f: `${mod}F`, s: `${mod},` })}
           </span>
-          <button className="primary-btn compact" onClick={onClose}>{t("set.done")}</button>
         </div>
       </div>
+    </Sheet>
+  );
+}
+
+/** 確認操作はフォーカスが外れたら解除し、結果はダイアログ内に表示する。 */
+function SettingsAction({ icon, label, confirm, success, run }: {
+  icon?: IconName;
+  label: MessageKey;
+  confirm?: MessageKey;
+  success?: MessageKey;
+  run: () => void | boolean | Promise<void>;
+}) {
+  const { t, err } = useI18n();
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<"done" | { error: unknown } | null>(null);
+  useEffect(() => {
+    if (!armed && result !== "done") return;
+    const timer = setTimeout(() => { setArmed(false); setResult(null); }, 5000);
+    return () => clearTimeout(timer);
+  }, [armed, result]);
+
+  const activate = async () => {
+    if (busy) return;
+    setResult(null);
+    if (confirm && !armed) return setArmed(true);
+    setArmed(false);
+    setBusy(true);
+    try {
+      const saved = await run();
+      if (success && saved !== false) setResult("done");
+    } catch (error) {
+      setResult({ error });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="settings-action">
+      <button className={`pill${armed ? " danger" : ""}`} disabled={busy} onClick={activate}
+        onPointerDown={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onKeyDown={(e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
+        onBlur={() => setArmed(false)}>
+        {busy ? <Spinner /> : icon && <Icon name={icon} size={14} />}
+        {t(armed && confirm ? confirm : label)}
+      </button>
+      {result === "done" && success && <div className="row-sub" role="status">{t(success)}</div>}
+      {result && result !== "done" && <div className="row-sub err-text" role="alert">{err(result.error)}</div>}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { Spinner } from "./Controls";
 import { Icon, type IconName } from "./Icon";
+import { MenuTrigger } from "./SortableGrid";
 
 export interface FavoriteProps {
   favorite: boolean;
@@ -29,6 +30,8 @@ export function TileHeader({ icon, name, type, sub, busy, disabled, onToggle, on
         <button
           className="tile-icon clickable"
           disabled={disabled}
+          aria-label={`${name} · ${t(on ? "dev.turnOff" : "dev.turnOn")}`}
+          aria-pressed={on}
           title={t(on ? "dev.turnOff" : "dev.turnOn")}
           onClick={onToggle}
         >
@@ -38,7 +41,7 @@ export function TileHeader({ icon, name, type, sub, busy, disabled, onToggle, on
         <div className="tile-icon"><Icon name={icon} size={22} /></div>
       )}
       <div className="tile-label">
-        <div className="tile-name" title={type ? `${name} (${type})` : name}>{name}</div>
+        <MenuTrigger name={name} type={type} />
         <div className="tile-sub">{sub}</div>
       </div>
       <div className="tile-head-right">

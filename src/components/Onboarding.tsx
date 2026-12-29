@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { api } from "../api";
+import { api, inTauri } from "../api";
 import { useI18n } from "../i18n";
+import { useIdleRelease } from "../idle";
 import { Spinner } from "./Controls";
 import { Icon } from "./Icon";
 import { WindowControls } from "./WindowControls";
@@ -13,13 +14,16 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useIdleRelease(!!(token || secret || busy || error));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy || (inTauri && (!token.trim() || !secret.trim()))) return;
+    setReveal(false);
     setBusy(true);
     setError("");
     try {
-      await api.saveCredentials(token, secret);
+      await api.saveCredentials(token.trim(), secret.trim());
       onDone();
     } catch (e) {
       setError(err(e));
@@ -37,55 +41,63 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       <form className="onboarding-card" onSubmit={submit}>
         <img src="/app-icon.svg" alt="" className="app-icon" width={72} height={72} />
         <h1>{t("onb.title")}</h1>
-        <p className="lead">{t("onb.lead")}</p>
+        <p className="lead">{t(inTauri ? "onb.lead" : "onb.demo")}</p>
 
-        <ol className="steps">
-          <li>{t("onb.step1")}</li>
-          <li>{t("onb.step2")}</li>
-          <li>{t("onb.step3")}</li>
-        </ol>
+        {inTauri && (
+          <>
+            <ol className="steps">
+              <li>{t("onb.step1")}</li>
+              <li>{t("onb.step2")}</li>
+              <li>{t("onb.step3")}</li>
+            </ol>
 
-        <label className="field">
-          <span>{t("onb.token")}</span>
-          <input
-            className="text-input"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            type={reveal ? "text" : "password"}
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-          />
-        </label>
-        <label className="field">
-          <span>{t("onb.secret")}</span>
-          <div className="input-with-btn">
-            <input
-              className="text-input"
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              type={reveal ? "text" : "password"}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setReveal((r) => !r)}
-              title={reveal ? t("onb.hide") : t("onb.show")}
-            >
-              <Icon name={reveal ? "eyeOff" : "eye"} size={16} />
-            </button>
-          </div>
-        </label>
+            <label className="field">
+              <span>{t("onb.token")}</span>
+              <input
+                className="text-input"
+                value={token}
+                disabled={busy}
+                onChange={(e) => setToken(e.target.value)}
+                type={reveal ? "text" : "password"}
+                autoComplete="off"
+                spellCheck={false}
+                autoFocus
+              />
+            </label>
+            <label className="field">
+              <span>{t("onb.secret")}</span>
+              <div className="input-with-btn">
+                <input
+                  className="text-input"
+                  value={secret}
+                  disabled={busy}
+                  onChange={(e) => setSecret(e.target.value)}
+                  type={reveal ? "text" : "password"}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={busy}
+                  aria-pressed={reveal}
+                  onClick={() => setReveal((r) => !r)}
+                  title={reveal ? t("onb.hide") : t("onb.show")}
+                >
+                  <Icon name={reveal ? "eyeOff" : "eye"} size={16} />
+                </button>
+              </div>
+            </label>
+          </>
+        )}
 
-        {error && <div className="form-error">{error}</div>}
+        {error && <div role="alert" className="form-error">{error}</div>}
 
-        <button className="primary-btn" type="submit" disabled={busy || !token.trim() || !secret.trim()}>
+        <button className="primary-btn" type="submit" disabled={busy || (inTauri && (!token.trim() || !secret.trim()))}>
           {busy ? <Spinner /> : null}
-          {busy ? t("onb.connecting") : t("onb.connect")}
+          {t(busy ? "onb.connecting" : inTauri ? "onb.connect" : "onb.demoStart")}
         </button>
-        <p className="note">{t("onb.note")}</p>
+        {inTauri && <p className="note">{t("onb.note")}</p>}
       </form>
     </div>
   );

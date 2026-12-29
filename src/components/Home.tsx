@@ -1,46 +1,52 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   api,
   inTauri,
   isMac,
+  loadChoice,
   loadLocal,
   saveLocal,
-  type DeviceCommandEvent,
-  type DeviceList,
-  type Scene,
-  type Status,
 } from "../api";
+import { groupMembers, useCommands, type RunFn } from "../commands";
+import { useHomeData } from "../useHomeData";
 import {
   hasStatus,
-  toDeviceItem,
   toRemoteItem,
   viewKey,
   VIEWS,
   type Category,
   type DeviceItem,
-  type StatusEntry,
   type RemoteItem,
+  type StatusEntry,
   type View,
 } from "../devices";
-import { historyIds, isHistoryDevice } from "../history";
-import { homeSections, quickViews, sceneArt, statusQueue } from "../home";
+import { isHistoryDevice, type Metric } from "../history";
+import { homeSections, makeMatcher, quickViews, sceneArt } from "../home";
 import { useI18n } from "../i18n";
-import { applyReorder, CACHE, loadPrefs, savePrefs, sortByOrder, toggleIn, type DeviceGroup, type Prefs } from "../prefs";
-import { startAutoCheck } from "../updater";
+import { applyReorder, clearDeviceCache, INTERVALS, loadPrefs, moveItem, savePrefs, sortByOrder, toggleIn, type DeviceGroup, type Prefs } from "../prefs";
+import { moveDevice, roomLookup, saveRoom, type Room } from "../rooms";
+import { startAutoCheck, updateInProgress } from "../updater";
+import { useIdleRelease } from "../idle";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
-import { Spinner } from "./Controls";
+import { Spinner, StorageWarning } from "./Controls";
 import { DeviceCard } from "./DeviceCard";
-import { GroupCard, type GroupCommandBuilder } from "./GroupCard";
-import { GroupEditor } from "./GroupEditor";
-import { HistorySheet } from "./HistorySheet";
+import { GroupCard } from "./GroupCard";
 import { Icon } from "./Icon";
 import { RemoteCard } from "./RemoteCard";
-import { Settings } from "./Settings";
-import { SortableGrid } from "./SortableGrid";
+import type { RoomSelection } from "./Rooms";
+import { MenuTrigger, SortableGrid, type MenuTarget } from "./SortableGrid";
 import { SummaryChips } from "./SummaryChips";
 import { UpdateBanner } from "./UpdateBanner";
 import { WindowControls } from "./WindowControls";
+import "../rooms.css";
+
+const GroupEditor = lazy(() => import("./GroupEditor").then((m) => ({ default: m.GroupEditor })));
+const HistorySheet = lazy(() => import("./HistorySheet").then((m) => ({ default: m.HistorySheet })));
+const RoomEditor = lazy(() => import("./RoomEditor").then((m) => ({ default: m.RoomEditor })));
+const AssignRoom = lazy(() => import("./RoomEditor").then((m) => ({ default: m.AssignRoom })));
+const RoomOverview = lazy(() => import("./Rooms").then((m) => ({ default: m.RoomOverview })));
+const Rooms = lazy(() => import("./Rooms").then((m) => ({ default: m.Rooms })));
+const Settings = lazy(() => import("./Settings").then((m) => ({ default: m.Settings })));
 
 interface Toast {
   id: number;
@@ -62,56 +68,107 @@ const CATEGORY_ORDER: Category[] = [
 
 const isCategory = (v: View): v is Category => CATEGORY_ORDER.some((cat) => cat === v);
 const shortcuts = VIEWS.filter((v) => !isCategory(v.id));
-const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
+
+/** 操作コールバックをタイル内で束縛し、ほかの機器の更新では描画し直さない。 */
+const ItemTile = memo(function ItemTile({ item, entry, busy, favorite, toggle, run, refresh, showHistory }: {
+  item: DeviceItem | RemoteItem;
+  entry?: StatusEntry;
+  busy: boolean;
+  favorite: boolean;
+  toggle: (id: string) => void;
+  run: RunFn;
+  refresh: (ids: string[]) => void;
+  showHistory: (target: { id: string }) => void;
+}) {
+  const id = item.deviceId;
+  const common = { busy, favorite, onFavorite: () => toggle(id) };
+  return "kind" in item ? (
+    <DeviceCard
+      {...common}
+      device={item}
+      entry={entry}
+      onRetry={() => refresh([id])}
+      onCommand={(cmd, param, patch, type) => run(id, cmd, param, patch, true, type)}
+      onHistory={() => showHistory({ id })}
+    />
+  ) : (
+    <RemoteCard
+      {...common}
+      remote={item}
+      onCommand={(cmd, param, type) => run(id, cmd, param, undefined, false, type)}
+    />
+  );
+});
 
 export function Home({ onLogout }: { onLogout: () => void }) {
   const { t, err, lang } = useI18n();
-  // メモ化した関数から最新の翻訳を参照するため
-  const errRef = useRef(err);
-  errRef.current = err;
-  const [list, setList] = useState<DeviceList | null>(null);
-  const [scenes, setScenes] = useState<Scene[]>([]);
-  const [statuses, setStatuses] = useState<Record<string, StatusEntry>>({});
-  const [busy, setBusy] = useState<Record<string, boolean>>({});
-  const [view, setView] = useState<View>(() => loadLocal<View>("view", "all"));
+  const [view, setView] = useState<View>(() => loadChoice("view", VIEWS.map((v) => v.id), "all"));
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"grid" | "list">(() =>
-    !inTauri && new URLSearchParams(location.search).has("list") ? "list" : loadLocal("layout", "grid"),
+    !inTauri && new URLSearchParams(location.search).has("list") ? "list" : loadChoice("layout", ["grid", "list"] as const, "grid"),
   );
   const [collapsed, setCollapsed] = useState(() => loadLocal<View[]>("collapsed", []));
   const contentRef = useRef<HTMLDivElement>(null);
-  const refreshing = useRef(false);
-  const [loading, setLoading] = useState(true);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   // デモモード（ブラウザ）では #settings で設定を開いた状態にできる（UI 確認用）
   const [settingsOpen, setSettingsOpen] = useState(() => !inTauri && location.hash === "#settings");
-  const [intervalMin, setIntervalMin] = useState<number>(() => loadLocal("refreshMinutes", 5));
+  const [intervalMin, setIntervalMin] = useState<number>(() => loadChoice("refreshMinutes", INTERVALS, 5));
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
-  const [groupEditor, setGroupEditor] = useState<{ open: boolean; group: DeviceGroup | null }>({ open: false, group: null });
-  const [historyBg, setHistoryBg] = useState(() => loadLocal("historyBackground", false));
-  const [historyId, setHistoryId] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuTarget | null>(null);
+  const [groupEditor, setGroupEditor] = useState<{ group?: DeviceGroup; deleting?: boolean } | null>(null);
+  const [history, setHistory] = useState<{ id: string; metric?: Metric["id"] } | null>(() =>
+    !inTauri && location.hash === "#history" ? { id: "M1" } : null);
+  const [roomSelection, setRoomSelection] = useState<RoomSelection | null>(null);
+  const [roomEditor, setRoomEditor] = useState<{ room?: Room; initialDeviceId?: string } | null>(null);
+  const [assignId, setAssignId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
+  const toastTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timers = toastTimers.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   const pushToast = useCallback((text: string, tone: Toast["tone"] = "error") => {
     const id = ++toastId.current;
-    setToasts((t) => [...t, { id, text, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 5000);
+    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    const timer = setTimeout(() => {
+      toastTimers.current.delete(timer);
+      setToasts((t) => t.filter((x) => x.id !== id));
+    }, 5000);
+    toastTimers.current.add(timer);
   }, []);
 
+  const prefsRef = useRef(prefs);
   const updatePrefs = useCallback((fn: (p: Prefs) => Prefs) => {
-    setPrefs((p) => {
-      const next = fn(p);
-      savePrefs(next);
-      return next;
-    });
+    const previous = prefsRef.current;
+    const next = fn(previous);
+    const saved = savePrefs(next, previous);
+    prefsRef.current = next;
+    setPrefs(next);
+    return saved;
   }, []);
+
+  const {
+    store, statuses, list, scenes, allDevices, loading, lastUpdated, listError, sceneError, loadAll,
+    statusIds, historyDeviceCount, historyBg, historyBusy, historyError, changeHistoryBg, retryHistory, stop,
+  } = useHomeData(prefs, intervalMin);
+  const refreshStatus = store.refresh;
+  const { run: runCommand, runGroup: runGroupCommand, runScene, busy } = useCommands(store, pushToast);
+  useEffect(() => startAutoCheck(), []);
+  const hasWork = useCallback(() => store.hasWork() || updateInProgress(), [store]);
+  useIdleRelease(
+    !!((loading && list) || busy.size || historyBusy || settingsOpen || groupEditor || roomEditor || assignId
+      || history || menu || query || roomSelection),
+    hasWork,
+  );
 
   // ---------- デバイス一覧（非表示・並び順を反映） ----------
 
-  const allDevices = useMemo<DeviceItem[]>(() => (list?.deviceList ?? []).map(toDeviceItem), [list]);
   const allRemotes = useMemo<RemoteItem[]>(() => (list?.infraredRemoteList ?? []).map(toRemoteItem), [list]);
   const groups = useMemo(() => sortByOrder(prefs.groups, (g) => g.id, prefs.order), [prefs.groups, prefs.order]);
   const allIds = useMemo(
@@ -139,225 +196,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     [allRemotes, hidden, prefs.order],
   );
   const sortedScenes = useMemo(() => sortByOrder(scenes, (s) => s.sceneId, prefs.order), [scenes, prefs.order]);
+  const roomByDevice = useMemo(() => roomLookup(prefs.rooms), [prefs.rooms]);
 
-  const statusIds = useMemo(() => statusQueue(allDevices, prefs), [allDevices, prefs]);
   const quick = useMemo(() => quickViews(devices, statuses, t), [devices, statuses, t]);
-
-  // ---------- データ取得 ----------
-
-  /**
-   * 操作後の「反映待ち」状態。クラウドの状態は実機より遅れて更新されるため、
-   * 取得した状態が操作内容と食い違う間は操作内容を優先して表示する。
-   */
-  const pendingRef = useRef<Record<string, { patch: Status; seq: number; until: number }>>({});
-  const seqRef = useRef(0);
-
-  const applyPending = (id: string, data: Status): Status => {
-    const p = pendingRef.current[id];
-    if (!p) return data;
-    const settled = Object.entries(p.patch).every(([k, v]) => data[k] === v);
-    if (settled || Date.now() > p.until) {
-      delete pendingRef.current[id];
-      return data;
-    }
-    return { ...data, ...p.patch };
-  };
-
-  /** 指定デバイスのステータスを同時3件ずつ取得する */
-  const refreshStatus = useCallback(async (ids: string[]) => {
-    setStatuses((s) => {
-      const next = { ...s };
-      ids.forEach((id) => (next[id] = { ...next[id], loading: true }));
-      return next;
-    });
-    const queue = [...ids];
-    const worker = async () => {
-      while (queue.length) {
-        const id = queue.shift()!;
-        try {
-          const data = applyPending(id, await api.getStatus(id));
-          setStatuses((s) => ({ ...s, [id]: { data, loading: false } }));
-        } catch (e) {
-          // エラーは表示時に翻訳する（言語を切り替えても追従するように）
-          setStatuses((s) => ({ ...s, [id]: { ...s[id], loading: false, error: e } }));
-        }
-      }
-    };
-    await Promise.all([worker(), worker(), worker()]);
-  }, []);
-
-  const loadAll = useCallback(async () => {
-    if (refreshing.current) return;
-    refreshing.current = true;
-    setLoading(true);
-    try {
-      // シーン一覧の応答を待たずにステータスの取得を始める。
-      await Promise.all([
-        api.getDevices().then(async (l) => {
-          setList(l);
-          const items = l.deviceList.map(toDeviceItem);
-          const p = loadPrefs();
-          // 最初の取得から記録できるように、先に対象を伝える（失敗しても表示は続ける）
-          await api.configureHistory(loadLocal("historyBackground", false), historyIds(items, p)).catch(() => {});
-          await refreshStatus(statusQueue(items, p));
-          setLastUpdated(new Date());
-        }),
-        api.getScenes().then(setScenes).catch((e) => pushToast(errRef.current(e))),
-      ]);
-    } catch (e) {
-      pushToast(errRef.current(e));
-    } finally {
-      refreshing.current = false;
-      setLoading(false);
-    }
-  }, [refreshStatus, pushToast]);
-
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
-
-  // アップデートの自動確認（起動後と6時間ごと）
-  useEffect(() => startAutoCheck(), []);
-
-  // 自動更新（ウィンドウが隠れている間は API を消費しない）
-  const lastRef = useRef<number>(0);
-  useEffect(() => {
-    lastRef.current = lastUpdated?.getTime() ?? 0;
-  }, [lastUpdated]);
-  useEffect(() => {
-    if (!intervalMin || !statusIds.length) return;
-    const ms = intervalMin * 60_000;
-    const tick = async () => {
-      if (refreshing.current || document.hidden || Date.now() - lastRef.current < ms - 1000) return;
-      refreshing.current = true;
-      setLoading(true);
-      try {
-        await refreshStatus(statusIds);
-        setLastUpdated(new Date());
-      } finally {
-        refreshing.current = false;
-        setLoading(false);
-      }
-    };
-    const timer = setInterval(tick, 30_000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [intervalMin, statusIds, refreshStatus]);
-
-  // クイックパネル用にキャッシュを書き出す
-  useEffect(() => {
-    if (list) saveLocal(CACHE.list, list);
-  }, [list]);
-  useEffect(() => {
-    saveLocal(CACHE.scenes, scenes);
-  }, [scenes]);
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const data: Record<string, Status> = {};
-      Object.entries(statuses).forEach(([id, e]) => e.data && (data[id] = e.data));
-      saveLocal(CACHE.statuses, { at: lastRef.current || Date.now(), data });
-    }, 500);
-    return () => clearTimeout(t);
-  }, [statuses]);
-
-  // ---------- 操作 ----------
-
-  /** コマンド成功後の処理：楽観的な反映と、クラウドへの反映確認 */
-  const afterCommand = useCallback(
-    (id: string, patch: Status | undefined, physical: boolean) => {
-      if (patch) {
-        setStatuses((s) => ({ ...s, [id]: { ...s[id], error: undefined, data: { ...s[id]?.data, ...patch } } }));
-      }
-      if (!physical) return;
-      const seq = ++seqRef.current;
-      if (patch) pendingRef.current[id] = { patch, seq, until: Date.now() + 30_000 };
-      // 4秒後に確認し、まだクラウドに反映されていなければ12秒後に再確認する
-      setTimeout(async () => {
-        if (patch && pendingRef.current[id]?.seq !== seq) return; // 新しい操作が来ていれば任せる
-        await refreshStatus([id]);
-        if (!patch || pendingRef.current[id]?.seq !== seq) return; // 反映済み
-        setTimeout(() => {
-          if (pendingRef.current[id]?.seq !== seq) return;
-          // 最終確認はサーバーの値をそのまま表示する（操作が実際に失敗していた場合に戻すため）
-          delete pendingRef.current[id];
-          refreshStatus([id]);
-        }, 8000);
-      }, 4000);
-    },
-    [refreshStatus],
-  );
-
-  // クイックパネルでの操作を受け取る
-  const afterCommandRef = useRef(afterCommand);
-  afterCommandRef.current = afterCommand;
-  useEffect(() => {
-    if (!inTauri) return;
-    let unlisten: (() => void) | undefined;
-    let disposed = false;
-    listen<DeviceCommandEvent>("device-command", (e) =>
-      afterCommandRef.current(e.payload.id, e.payload.patch, e.payload.physical),
-    ).then((f) => (disposed ? f() : (unlisten = f)));
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
-
-  const runCommand = useCallback(
-    async (id: string, command: string, parameter: unknown = "default", commandType = "command", patch?: Status, physical = true) => {
-      setBusy((b) => ({ ...b, [id]: true }));
-      try {
-        await api.sendCommand(id, command, parameter, commandType);
-        afterCommand(id, patch, physical);
-        return true;
-      } catch (e) {
-        pushToast(errRef.current(e));
-        return false;
-      } finally {
-        setBusy((b) => ({ ...b, [id]: false }));
-      }
-    },
-    [afterCommand, pushToast],
-  );
-
-  const runGroupCommand = useCallback(
-    async (groupId: string, targets: DeviceItem[], build: GroupCommandBuilder) => {
-      const jobs = targets
-        .map((d) => ({ d, cmd: build(d, statuses[d.deviceId]?.data ?? {}) }))
-        .filter((x): x is { d: DeviceItem; cmd: NonNullable<ReturnType<GroupCommandBuilder>> } => !!x.cmd);
-      if (!jobs.length) return;
-
-      setBusy((b) => {
-        const next = { ...b, [groupId]: true };
-        jobs.forEach(({ d }) => (next[d.deviceId] = true));
-        return next;
-      });
-      let firstError: unknown;
-      try {
-        await Promise.all(
-          jobs.map(async ({ d, cmd }) => {
-            try {
-              await api.sendCommand(d.deviceId, cmd.command, cmd.parameter ?? "default", "command");
-              afterCommand(d.deviceId, cmd.patch, true);
-            } catch (e) {
-              if (firstError === undefined) firstError = e;
-            }
-          }),
-        );
-        if (firstError !== undefined) pushToast(errRef.current(firstError));
-      } finally {
-        setBusy((b) => {
-          const next = { ...b, [groupId]: false };
-          jobs.forEach(({ d }) => (next[d.deviceId] = false));
-          return next;
-        });
-      }
-    },
-    [statuses, afterCommand, pushToast],
-  );
 
   const saveGroup = useCallback(
     (g: DeviceGroup) => {
@@ -384,20 +225,8 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     [updatePrefs],
   );
 
-  const runScene = async (scene: Scene) => {
-    setBusy((b) => ({ ...b, [scene.sceneId]: true }));
-    try {
-      await api.executeScene(scene.sceneId);
-      pushToast(t("home.sceneDone", { name: scene.sceneName }), "info");
-    } catch (e) {
-      pushToast(err(e));
-    } finally {
-      setBusy((b) => ({ ...b, [scene.sceneId]: false }));
-    }
-  };
-
-  const toggleFavorite = (id: string) =>
-    updatePrefs((p) => ({ ...p, favorites: toggleIn(p.favorites, id) }));
+  const toggleFavorite = useCallback((id: string) =>
+    updatePrefs((p) => ({ ...p, favorites: toggleIn(p.favorites, id) })), [updatePrefs]);
 
   const toggleSection = (v: View) => {
     const next = toggleIn(collapsed, v);
@@ -408,8 +237,43 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   const changeView = (v: View) => {
     contentRef.current?.scrollTo(0, 0);
     setQuery("");
+    setRoomSelection(null);
     setView(v);
     saveLocal("view", v);
+  };
+
+  const createRoom = () => setRoomEditor({});
+  const assignRoom = (id: string) => {
+    if (prefs.rooms.length) setAssignId(id);
+    else setRoomEditor({ initialDeviceId: id });
+  };
+  const onSaveRoom = (room: Room, index: number) => {
+    updatePrefs((p) => ({ ...p, rooms: saveRoom(p.rooms, room, index) }));
+    if (!roomEditor?.room && view === "rooms") changeView("rooms");
+    setRoomEditor(null);
+    setQuery("");
+  };
+  const onDeleteRoom = (room: Room) => {
+    updatePrefs((p) => ({ ...p, rooms: p.rooms.filter((r) => r.id !== room.id) }));
+    setRoomEditor(null);
+    setRoomSelection(null);
+  };
+  const monitor = {
+    rooms: prefs.rooms,
+    devices,
+    remotes,
+    statuses,
+    attention: quick.attention,
+    onSelect: (selection: RoomSelection) => {
+      changeView("rooms");
+      setRoomSelection(selection);
+    },
+    onEdit: (room: Room) => setRoomEditor({ room }),
+    onHistory: (id: string, metric: Metric["id"]) => setHistory({ id, metric }),
+    onReorder: (ids: string[]) => updatePrefs((p) => {
+      const order = p.rooms.map((r) => r.id);
+      return { ...p, rooms: sortByOrder(p.rooms, (r) => r.id, applyReorder(order, order, ids)) };
+    }),
   };
 
   const changeInterval = (m: number) => {
@@ -417,33 +281,11 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     saveLocal("refreshMinutes", m);
   };
 
-  // 非表示・再表示したデバイスを、記録の対象に反映する
-  const historyTargets = useMemo(() => historyIds(allDevices, prefs), [allDevices, prefs]);
-  const targetsKey = [...historyTargets].sort().join();
-  useEffect(() => {
-    if (list) api.configureHistory(loadLocal("historyBackground", false), historyTargets).catch(() => {});
-    // 並び順だけの変化では呼ばない
-  }, [targetsKey]);
-
-  const changeHistoryBg = async (v: boolean) => {
-    try {
-      await api.configureHistory(v, historyTargets);
-      setHistoryBg(v);
-      saveLocal("historyBackground", v);
-    } catch (e) {
-      pushToast(err(e));
-    }
-  };
-
   const clearHistory = async () => {
-    try {
-      await api.clearHistory();
-      pushToast(t("hist.cleared"), "info");
-    } catch (e) {
-      pushToast(err(e));
-    }
+    await api.clearHistory();
+    window.dispatchEvent(new Event("history-cleared"));
   };
-  const closeHistory = useCallback(() => setHistoryId(null), []);
+  const closeHistory = useCallback(() => setHistory(null), []);
 
   const reorder = useCallback(
     (next: string[]) => updatePrefs((p) => ({ ...p, order: applyReorder(p.order, allIds, next) })),
@@ -451,12 +293,10 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   );
 
   const logout = async () => {
-    try {
-      await api.clearCredentials();
-      onLogout();
-    } catch (e) {
-      pushToast(err(e));
-    }
+    await api.clearCredentials();
+    stop();
+    clearDeviceCache();
+    onLogout();
   };
 
   // ---------- キーボードショートカット ----------
@@ -464,7 +304,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = isMac ? e.metaKey : e.ctrlKey;
-      if (settingsOpen || groupEditor.open || historyId || e.isComposing) {
+      if (settingsOpen || groupEditor || roomEditor || assignId || history || e.isComposing) {
         if (mod && ["r", "f"].includes(e.key.toLowerCase())) e.preventDefault();
         return;
       }
@@ -485,26 +325,27 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [loadAll, settingsOpen, groupEditor.open, historyId]);
+  }, [loadAll, settingsOpen, groupEditor, roomEditor, assignId, history]);
 
-  // ---------- 右クリックメニュー ----------
+  // ---------- 操作メニュー ----------
 
-  const openMenu = useCallback((id: string, e: MouseEvent) => {
-    e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, id });
+  const openMenu = useCallback((target: MenuTarget) => {
+    setMenu((current) => current?.anchor === target.anchor ? null : target);
   }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  const menuItems = (id: string): MenuEntry[] => {
+  const menuItems = ({ id, ids }: MenuTarget): MenuEntry[] => {
+    const index = ids.indexOf(id);
+    const moves: MenuEntry[] = [];
+    if (index > 0) moves.push({ label: t("menu.earlier"), icon: "up", onSelect: () => reorder(moveItem(ids, index, index - 1)) });
+    if (index >= 0 && index < ids.length - 1) moves.push({ label: t("menu.later"), icon: "down", onSelect: () => reorder(moveItem(ids, index, index + 1)) });
+    if (moves.length) moves.unshift("separator");
     const scene = sceneById.get(id);
-    if (scene) return [{ label: t("menu.run"), icon: "play", onSelect: () => runScene(scene) }];
+    if (scene) return [{ label: t("menu.run"), icon: "play", onSelect: () => runScene(scene) }, ...moves];
     const group = groupById.get(id);
     if (group) {
       const fav = favorites.has(id);
-      const memberIds = group.deviceIds.filter((did) => {
-        const d = deviceById.get(did);
-        return d && hasStatus(d);
-      });
+      const memberIds = groupMembers(group.deviceIds, deviceById, hidden).map((d) => d.deviceId);
       const items: MenuEntry[] = [
         {
           label: fav ? t("menu.removeFav") : t("menu.addFav"),
@@ -514,17 +355,17 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         {
           label: t("grp.edit"),
           icon: "edit",
-          onSelect: () => setGroupEditor({ open: true, group }),
+          onSelect: () => setGroupEditor({ group }),
         },
       ];
       if (memberIds.length) {
         items.push({ label: t("menu.refresh"), icon: "refresh", onSelect: () => refreshStatus(memberIds) });
       }
-      items.push("separator", {
+      items.push(...moves, "separator", {
         label: t("grp.delete"),
         icon: "trash",
         danger: true,
-        onSelect: () => deleteGroup(id),
+        onSelect: () => setGroupEditor({ group, deleting: true }),
       });
       return items;
     }
@@ -538,12 +379,13 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       },
     ];
     if (device && isHistoryDevice(device)) {
-      items.push({ label: t("hist.open"), icon: "chart", onSelect: () => setHistoryId(id) });
+      items.push({ label: t("hist.open"), icon: "chart", onSelect: () => setHistory({ id }) });
     }
+    items.push({ label: t("room.assign"), icon: "rooms", onSelect: () => assignRoom(id) });
     if (device && hasStatus(device)) {
       items.push({ label: t("menu.refresh"), icon: "refresh", onSelect: () => refreshStatus([id]) });
     }
-    items.push("separator", {
+    items.push(...moves, "separator", {
       label: t("menu.hide"),
       icon: "hide",
       onSelect: () => {
@@ -556,12 +398,13 @@ export function Home({ onLogout }: { onLogout: () => void }) {
 
   // ---------- 表示 ----------
 
-  const q = normalize(query.trim());
-  const match = (...fields: string[]) => !q || fields.some((field) => normalize(field).includes(q));
-  const visibleDevices = devices.filter((d) => match(d.deviceName, d.deviceType, t(viewKey(d.category))));
-  const visibleRemotes = remotes.filter((r) => match(r.deviceName, r.remoteType, t("view.remote")));
-  const visibleGroups = groups.filter((g) => match(g.name, t("view.group")));
-  const visibleScenes = sortedScenes.filter((s) => match(s.sceneName, t("view.scene")));
+  const q = query.trim();
+  const match = useMemo(() => makeMatcher(q), [q]);
+  const roomName = (id: string) => roomByDevice.get(id)?.name ?? "";
+  const visibleDevices = q ? devices.filter((d) => match(d.deviceName, d.deviceType, t(viewKey(d.category)), roomName(d.deviceId))) : devices;
+  const visibleRemotes = q ? remotes.filter((r) => match(r.deviceName, r.remoteType, t("view.remote"), roomName(r.deviceId))) : remotes;
+  const visibleGroups = q ? groups.filter((g) => match(g.name, t("view.group"))) : groups;
+  const visibleScenes = q ? sortedScenes.filter((s) => match(s.sceneName, t("view.scene"))) : sortedScenes;
 
   /** お気に入り（デバイス・リモコン・グループを保存順に混ぜて並べる） */
   const favoriteIds = useMemo(() => {
@@ -576,6 +419,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   const counts = useMemo(() => {
     const c: Partial<Record<View, number>> = {
       all: devices.length + remotes.length,
+      rooms: prefs.rooms.length,
       powered: quick.powered.size,
       attention: quick.attention.size,
       group: groups.length,
@@ -589,65 +433,44 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     devices.forEach((d) => (c[d.category] = (c[d.category] ?? 0) + 1));
     if (remotes.length) c.remote = remotes.length;
     return c;
-  }, [devices, remotes, groups, scenes, favorites, quick]);
+  }, [devices, remotes, groups, scenes, favorites, quick, prefs.rooms.length]);
 
   const renderTile = (id: string) => {
     const g = groupById.get(id);
     if (g) {
-      const members = g.deviceIds
-        .map((did) => deviceById.get(did))
-        .filter((d): d is DeviceItem => !!d);
+      const members = groupMembers(g.deviceIds, deviceById, hidden);
       return (
         <GroupCard
           group={g}
           members={members}
           statuses={statuses}
-          busy={!!busy[id]}
+          busy={busy.has(id) || members.some((d) => busy.has(d.deviceId))}
+          onRetry={(ids) => refreshStatus(ids)}
           favorite={favorites.has(id)}
           onFavorite={() => toggleFavorite(id)}
           onCommand={(targets, build) => runGroupCommand(id, targets, build)}
-          onEdit={() => setGroupEditor({ open: true, group: g })}
+          onEdit={() => setGroupEditor({ group: g })}
         />
       );
     }
-    const d = deviceById.get(id);
-    if (d) {
-      return (
-        <DeviceCard
-          device={d}
-          entry={statuses[id]}
-          onRetry={() => refreshStatus([id])}
-          busy={!!busy[id]}
-          favorite={favorites.has(id)}
-          onFavorite={() => toggleFavorite(id)}
-          onCommand={(cmd, param, patch, type) => runCommand(id, cmd, param, type, patch, true)}
-          onHistory={() => setHistoryId(id)}
-        />
-      );
-    }
-    const r = remoteById.get(id);
-    if (r) {
-      return (
-        <RemoteCard
-          remote={r}
-          busy={!!busy[id]}
-          favorite={favorites.has(id)}
-          onFavorite={() => toggleFavorite(id)}
-          onCommand={(cmd, param, type) => runCommand(id, cmd, param, type, undefined, false)}
-        />
-      );
-    }
-    return null;
+    const item = deviceById.get(id) ?? remoteById.get(id);
+    return item ? (
+      <ItemTile item={item} entry={statuses[id]} busy={busy.has(id)} favorite={favorites.has(id)}
+        toggle={toggleFavorite} run={runCommand} refresh={refreshStatus} showHistory={setHistory} />
+    ) : null;
   };
 
   const renderScene = (id: string) => {
     const s = sceneById.get(id);
     if (!s) return null;
     return (
-      <button className={`scene ${sceneArt(s.sceneName)}`} disabled={busy[id]} onClick={() => runScene(s)} title={s.sceneName}>
-        <span className="scene-icon">{busy[id] ? <Spinner /> : <Icon name="play" size={16} />}</span>
-        <span className="scene-name">{s.sceneName}</span>
-      </button>
+      <>
+        <button className={`scene ${sceneArt(s.sceneName)}`} disabled={busy.has(id)} onClick={() => runScene(s)} title={s.sceneName}>
+          <span className="scene-icon">{busy.has(id) ? <Spinner /> : <Icon name="play" size={16} />}</span>
+          <span className="scene-name">{s.sceneName}</span>
+        </button>
+        <MenuTrigger name={s.sceneName} scene />
+      </>
     );
   };
 
@@ -669,14 +492,16 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       <button className="pill" onClick={() => setQuery("")}>{t("home.clearSearch")}</button>
     </Empty>
   );
-  const historyDevice = historyId ? deviceById.get(historyId) : undefined;
-  const createGroup = () => setGroupEditor({ open: true, group: null });
+  const historyDevice = history ? deviceById.get(history.id) : undefined;
+  const assignDevice = assignId ? deviceById.get(assignId) ?? remoteById.get(assignId) : undefined;
+  const homeRooms = prefs.rooms.filter((r) => match(r.name));
+  const createGroup = () => setGroupEditor({});
   let content;
   if (!list && loading) {
     content = <SkeletonGrid />;
   } else if (!list) {
     content = (
-      <Empty icon="alert" text={t("home.unavailable")}>
+      <Empty icon="alert" text={listError ? err(listError) : t("home.unavailable")}>
         <button className="pill" onClick={loadAll}>{t("upd.retry")}</button>
       </Empty>
     );
@@ -688,6 +513,26 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     content = (
       <>
         {!q && <SummaryChips devices={devices} statuses={statuses} onSelect={changeView} />}
+        {!!homeRooms.length && (
+          <section className="section">
+            <div className="section-head room-heading">
+              <h3>
+                {q ? t("view.rooms") : (
+                  <button aria-expanded={!collapsed.includes("rooms")} onClick={() => toggleSection("rooms")}>
+                    {t("view.rooms")}<Icon name="down" size={15} />
+                  </button>
+                )}
+              </h3>
+              <span className="room-trend-label"><Icon name="chart" size={14} />{t("room.trend")}</span>
+              <button className="pill" onClick={() => changeView("rooms")}>
+                <Icon name="rooms" size={14} />{t("room.manage")}
+              </button>
+            </div>
+            {(q || !collapsed.includes("rooms")) && (
+              <Suspense fallback={<Spinner />}><RoomOverview {...monitor} rooms={homeRooms} /></Suspense>
+            )}
+          </section>
+        )}
         {sections.map(({ view: section, ids }) => {
           const expanded = !!q || !collapsed.includes(section);
           const label = t(viewKey(section));
@@ -713,8 +558,25 @@ export function Home({ onLogout }: { onLogout: () => void }) {
             </section>
           );
         })}
-        {!sections.length && (q ? noMatch : <Empty icon="grid" text={t("home.noDevices")} />)}
+        {!sections.length && !homeRooms.length && (q ? noMatch : <Empty icon="grid" text={t("home.noDevices")} />)}
       </>
+    );
+  } else if (view === "rooms") {
+    const ids = sortByOrder([...visibleDevices, ...visibleRemotes], (d) => d.deviceId, prefs.order).map((d) => d.deviceId);
+    content = (
+      <Rooms
+        {...monitor}
+        selection={roomSelection}
+        searching={!!q}
+        matches={match}
+        deviceIds={ids}
+        unassigned={[...devices, ...remotes].filter((d) => !roomByDevice.has(d.deviceId))}
+        onBack={() => changeView("rooms")}
+        onCreate={createRoom}
+        onAssign={assignRoom}
+        grid={grid}
+        noMatch={noMatch}
+      />
     );
   } else if (view === "scene") {
     content = sceneIds.length ? sceneGrid(sceneIds) : q ? noMatch : <Empty icon="sparkles" text={t("home.noScenes")} />;
@@ -731,7 +593,22 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     content = favoriteIds.length ? grid(favoriteIds) : q ? noMatch : <Empty icon="star" text={t("home.noFavorites")} />;
   } else if (view === "attention" || view === "powered") {
     const ids = visibleDevices.map((d) => d.deviceId).filter((id) => quick[view].has(id));
-    content = ids.length ? grid(ids) : loading ? <SkeletonGrid /> : q ? noMatch : (
+    const failed = ids.filter((id) => statuses[id]?.error != null);
+    content = ids.length ? (
+      <>
+        {failed.length > 0 && (
+          <div className="refresh-warning" role="status">
+            <Icon name="alert" size={16} />
+            <span>{t("home.statusFailed")}</span>
+            <button className="pill" disabled={failed.some((id) => statuses[id].loading)}
+              onClick={() => refreshStatus(failed)}>
+              <Icon name="refresh" size={14} />{t("home.retryFailed", { n: failed.length })}
+            </button>
+          </div>
+        )}
+        {grid(ids)}
+      </>
+    ) : loading ? <SkeletonGrid /> : q ? noMatch : (
       <Empty icon={view === "attention" ? "check" : "power"} text={t(view === "attention" ? "home.noAttention" : "home.noPowered")} />
     );
   } else {
@@ -797,6 +674,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
             <input
               ref={searchRef}
               aria-label={t("home.search")}
+              title={t("home.searchHint")}
               placeholder={t("home.search")}
               value={query}
               onChange={(e) => {
@@ -811,7 +689,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
               </button>
             )}
           </div>
-          {view !== "scene" && (
+          {view !== "scene" && (view !== "rooms" || roomSelection) && (
             <div className="layout-picker">
               {(["grid", "list"] as const).map((mode) => (
                 <button
@@ -831,8 +709,8 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           )}
           <button
             className="toolbar-btn"
-            title={t("grp.create")}
-            onClick={createGroup}
+            title={t(view === "rooms" ? "room.create" : "grp.create")}
+            onClick={view === "rooms" ? createRoom : createGroup}
           >
             <Icon name="plus" size={16} />
           </button>
@@ -846,10 +724,20 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           </button>
           <WindowControls placement="right" />
         </header>
-        <div className={`content layout-${layout}`} ref={contentRef}>{content}</div>
+        {!settingsOpen && <StorageWarning />}
+        <div className={`content layout-${layout}`} ref={contentRef}>
+          {list && (listError != null || sceneError != null) && (
+            <div className="refresh-warning" role="alert">
+              <Icon name="alert" size={16} />
+              <span>{t(listError ? "home.devicesFailed" : "home.scenesFailed")} {err(listError ?? sceneError)}</span>
+              <button className="pill" disabled={loading} onClick={loadAll}>{t("upd.retry")}</button>
+            </div>
+          )}
+          <Suspense fallback={<Spinner />}>{content}</Suspense>
+        </div>
       </main>
 
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems(menu.id)} onClose={closeMenu} />}
+      {menu && <ContextMenu target={menu} items={menuItems(menu)} onClose={closeMenu} />}
 
       <div className="toasts" aria-live="polite">
         <UpdateBanner />
@@ -860,47 +748,83 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         ))}
       </div>
 
-      {historyDevice && (
-        <HistorySheet
-          key={historyDevice.deviceId}
-          device={historyDevice}
-          background={historyBg}
-          reloadKey={statuses[historyDevice.deviceId]?.data}
-          onClose={closeHistory}
-        />
-      )}
+      <Suspense fallback={null}>
+        {historyDevice && (
+          <HistorySheet
+            key={historyDevice.deviceId}
+            device={historyDevice}
+            initialMetric={history?.metric}
+            background={historyBg}
+            onClose={closeHistory}
+          />
+        )}
 
-      <GroupEditor
-        open={groupEditor.open}
-        group={groupEditor.group}
-        devices={allDevices}
-        onSave={saveGroup}
-        onDelete={deleteGroup}
-        onClose={() => setGroupEditor({ open: false, group: null })}
-      />
+        {roomEditor && (
+          <RoomEditor
+            {...roomEditor}
+            rooms={prefs.rooms}
+            devices={devices}
+            remotes={remotes}
+            statuses={statuses}
+            onSave={onSaveRoom}
+            onDelete={onDeleteRoom}
+            onClose={() => setRoomEditor(null)}
+          />
+        )}
+        {assignDevice && (
+          <AssignRoom
+            device={assignDevice}
+            rooms={prefs.rooms}
+            onMove={(to) => {
+              updatePrefs((p) => ({ ...p, rooms: moveDevice(p.rooms, assignDevice.deviceId, to) }));
+              setAssignId(null);
+            }}
+            onCreate={() => {
+              setRoomEditor({ initialDeviceId: assignDevice.deviceId });
+              setAssignId(null);
+            }}
+            onClose={() => setAssignId(null)}
+          />
+        )}
 
-      <Settings
-        open={settingsOpen}
-        interval={intervalMin}
-        statusDeviceCount={statusIds.length}
-        historyDeviceCount={historyTargets.length}
-        historyBackground={historyBg}
-        onHistoryBackgroundChange={changeHistoryBg}
-        onClearHistory={clearHistory}
-        hiddenItems={hiddenItems}
-        onIntervalChange={changeInterval}
-        onUnhide={(id) => {
-          updatePrefs((p) => ({ ...p, hidden: p.hidden.filter((x) => x !== id) }));
-          const d = deviceById.get(id);
-          if (d && hasStatus(d)) refreshStatus([id]);
-        }}
-        onResetOrder={() => {
-          updatePrefs((p) => ({ ...p, order: [] }));
-          pushToast(t("home.orderReset"), "info");
-        }}
-        onLogout={logout}
-        onClose={() => setSettingsOpen(false)}
-      />
+        {groupEditor && (
+          <GroupEditor
+            {...groupEditor}
+            groups={groups}
+            devices={devices}
+            statuses={statuses}
+            roomName={roomName}
+            onSave={saveGroup}
+            onDelete={deleteGroup}
+            onClose={() => setGroupEditor(null)}
+          />
+        )}
+
+        {settingsOpen && <Settings
+          interval={intervalMin}
+          statusDeviceCount={statusIds.length}
+          historyDeviceCount={historyDeviceCount}
+          historyBackground={historyBg}
+          historyBusy={historyBusy}
+          historyError={historyError}
+          onHistoryBackgroundChange={changeHistoryBg}
+          onRetryHistory={retryHistory}
+          onClearHistory={clearHistory}
+          hiddenItems={hiddenItems}
+          onIntervalChange={changeInterval}
+          onUnhide={(id) => {
+            updatePrefs((p) => ({ ...p, hidden: p.hidden.filter((x) => x !== id) }));
+            const d = deviceById.get(id);
+            if (d && hasStatus(d)) {
+              store.setDevices(allDevices.filter((item) => !prefsRef.current.hidden.includes(item.deviceId)));
+              void refreshStatus([id]);
+            }
+          }}
+          onResetOrder={() => updatePrefs((p) => ({ ...p, order: [] }))}
+          onLogout={logout}
+          onClose={() => setSettingsOpen(false)}
+        />}
+      </Suspense>
     </div>
   );
 }

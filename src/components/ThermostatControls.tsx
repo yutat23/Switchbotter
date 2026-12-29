@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { loadLocal, saveLocal, type Status } from "../api";
+import type { Status } from "../api";
+import { useThermostatTarget } from "../useRemoteState";
 import {
   THERMOSTAT_MANUAL,
   THERMOSTAT_MODES,
@@ -7,7 +7,6 @@ import {
   THERMOSTAT_TEMP_MAX,
   THERMOSTAT_TEMP_MIN,
   thermostatModeCommand,
-  thermostatTargetKey,
   thermostatTempCommand,
 } from "../devices";
 import { useI18n } from "../i18n";
@@ -25,15 +24,7 @@ export function ThermostatControls({ deviceId, s, disabled, onCommand }: {
   onCommand: CommandFn;
 }) {
   const { t } = useI18n();
-  const key = thermostatTargetKey(deviceId);
-  const [target, setTarget] = useState<number | null>(() => loadLocal<number | null>(key, null));
-
-  // もう一方のウィンドウ（クイックパネル）で変えた設定温度を反映する
-  useEffect(() => {
-    const sync = () => setTarget(loadLocal<number | null>(key, null));
-    window.addEventListener("focus", sync);
-    return () => window.removeEventListener("focus", sync);
-  }, [key]);
+  const [target, setTarget] = useThermostatTarget(deviceId);
 
   const clamp = (n: number) => Math.min(THERMOSTAT_TEMP_MAX, Math.max(THERMOSTAT_TEMP_MIN, n));
   // まだ一度も送っていなければ、現在の温度を基準に上げ下げする
@@ -44,7 +35,6 @@ export function ThermostatControls({ deviceId, s, disabled, onCommand }: {
     const c = thermostatTempCommand(next);
     if (await onCommand(c.command, c.parameter)) {
       setTarget(next);
-      saveLocal(key, next);
     }
   };
 

@@ -11,16 +11,17 @@
 
 param(
   [switch]$SkipBuild,
-  [int]$Port = 4173
+  [ValidateRange(1024, 65535)][int]$Port = 4173
 )
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $repo = Split-Path -Parent $PSScriptRoot
-$work = Join-Path ([System.IO.Path]::GetTempPath()) 'switchbotter-screenshots'
+$root = Join-Path $repo 'output/playwright'
+$work = Join-Path $root ("shots-" + [Guid]::NewGuid().ToString("N"))
 $scale = 2
-$base = "http://localhost:$Port/"
+$base = "http://127.0.0.1:$Port/"
 
 # ---------- ブラウザを探す ----------
 
@@ -67,7 +68,9 @@ function Save-Framed([string]$raw, [int]$w, [int]$h, [bool]$dark, [string]$out) 
   $shadow = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb($alpha, 0, 0, 0))
   for ($i = 24; $i -ge 1; $i--) {
     $s = $i * $scale
-    $g.FillPath($shadow, (New-RoundRect ($pad - $s / 2) ($pad - $s / 2 + 8 * $scale) ($W + $s) ($H + $s) ($r + $s / 2)))
+    $path = New-RoundRect ($pad - $s / 2) ($pad - $s / 2 + 8 * $scale) ($W + $s) ($H + $s) ($r + $s / 2)
+    $g.FillPath($shadow, $path)
+    $path.Dispose()
   }
 
   # 画面本体を角丸で切り抜いて描画し、細い枠線を引く
@@ -76,24 +79,27 @@ function Save-Framed([string]$raw, [int]$w, [int]$h, [bool]$dark, [string]$out) 
   $g.DrawImage($src, (New-Object System.Drawing.Rectangle $pad, $pad, $W, $H), (New-Object System.Drawing.Rectangle 0, 0, $W, $H), 'Pixel')
   $g.ResetClip()
   $border = if ($dark) { [System.Drawing.Color]::FromArgb(60, 255, 255, 255) } else { [System.Drawing.Color]::FromArgb(50, 0, 0, 0) }
-  $g.DrawPath((New-Object System.Drawing.Pen $border, 1), $clip)
+  $outline = New-Object System.Drawing.Pen $border, 1
+  $g.DrawPath($outline, $clip)
 
   $bmp.Save($out, [System.Drawing.Imaging.ImageFormat]::Png)
+  $outline.Dispose(); $clip.Dispose(); $shadow.Dispose(); $bg.Dispose()
   $g.Dispose(); $bmp.Dispose(); $src.Dispose()
 }
 
 # ---------- 撮影する画面 ----------
 # ?shot     : 撮影用の表示（エアコン運転中・パネルを実寸に固定）
 # ?wc=...   : ウィンドウボタンのスタイル
-# #settings : 設定を開いた状態 / #tray : クイックパネル
+# #settings : 設定 / #history : 測定値の履歴 / #tray : クイックパネル
 # vw はブラウザの幅。ヘッドレスでは狭いウィンドウを作れないため、パネルは広めに撮って切り出す。
 # メイン画面を先に撮ること（お気に入りなどのデモ用初期データがそこで入る）。
 $shots = @(
-  @{ n = 'main';      q = '?shot&wc=original';          w = 1100; h = 720; vw = 1100; dark = $false },
-  @{ n = 'main-dark'; q = '?shot&wc=original';          w = 1100; h = 720; vw = 1100; dark = $true },
-  @{ n = 'main-list'; q = '?shot&wc=original&list';     w = 1100; h = 840; vw = 1100; dark = $false },
-  @{ n = 'settings';  q = '?shot&wc=original#settings'; w = 1100; h = 820; vw = 1100; dark = $false },
-  @{ n = 'panel';     q = '?shot#tray';                 w = 340;  h = 520; vw = 600;  dark = $false }
+  @{ n = 'main';      q = '';          w = 1100; h = 850; vw = 1100; dark = $false },
+  @{ n = 'main-dark'; q = '';          w = 1100; h = 850; vw = 1100; dark = $true },
+  @{ n = 'main-list'; q = '&list';     w = 1100; h = 980; vw = 1100; dark = $false },
+  @{ n = 'history';   q = '#history';  w = 1100; h = 960; vw = 1100; dark = $false },
+  @{ n = 'settings';  q = '#settings'; w = 1100; h = 1380; vw = 1100; dark = $false },
+  @{ n = 'panel';     q = '#tray';     w = 340;  h = 520; vw = 600;  dark = $false }
 )
 
 # ---------- ビルドとプレビューサーバー ----------
@@ -107,10 +113,15 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'ビルドに失敗しました' }
   }
 
-  $server = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "npx vite preview --port $Port --strictPort" -WindowStyle Hidden -PassThru
+  $node = (Get-Command node.exe).Source
+  $server = Start-Process -FilePath $node -ArgumentList 'node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', $Port, '--strictPort' -WindowStyle Hidden -PassThru
   $up = $false
   for ($i = 0; $i -lt 60 -and -not $up; $i++) {
-    try { Invoke-WebRequest $base -UseBasicParsing -TimeoutSec 2 | Out-Null; $up = $true } catch { Start-Sleep -Milliseconds 500 }
+    if ($server.HasExited) { break }
+    try {
+      $page = Invoke-WebRequest $base -UseBasicParsing -TimeoutSec 2
+      $up = $page.Content.Contains('<title>Switchbotter</title>') -and -not $server.HasExited
+    } catch { Start-Sleep -Milliseconds 500 }
   }
   if (-not $up) { throw "プレビューサーバーが起動しませんでした（ポート $Port）" }
 
@@ -120,16 +131,15 @@ try {
     New-Item -ItemType Directory -Force $outDir | Out-Null
     # 言語ごとに新しいプロファイルで撮る（localStorage を持ち越さない）
     $userData = Join-Path $work "profile-$lang"
-    Remove-Item -Recurse -Force $userData -ErrorAction SilentlyContinue
 
     foreach ($s in $shots) {
       $raw = Join-Path $work "raw-$lang-$($s.n).png"
-      Remove-Item $raw -ErrorAction SilentlyContinue
-      $a = @('--headless=new', '--disable-gpu', '--hide-scrollbars', "--user-data-dir=$userData",
+      $a = @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--disable-background-networking',
+        '--no-first-run', '--no-default-browser-check', '--force-prefers-reduced-motion', "--user-data-dir=`"$userData`"",
         "--lang=$lang", "--accept-lang=$lang", "--force-device-scale-factor=$scale",
-        "--window-size=$($s.vw),$($s.h)", '--virtual-time-budget=10000', "--screenshot=$raw")
-      if ($s.dark) { $a += '--blink-settings=preferredColorScheme=0' }
-      $a += "$base$($s.q)"
+        "--window-size=$($s.vw),$($s.h)", '--virtual-time-budget=10000', "--screenshot=`"$raw`"")
+      $scheme = if ($s.dark) { 'dark' } else { 'light' }
+      $a += "${base}?shot&rooms&wc=original&lang=$lang&theme=$scheme$($s.q)"
       Start-Process -FilePath $browser -ArgumentList $a -Wait -WindowStyle Hidden
       if (-not (Test-Path $raw)) { throw "撮影に失敗しました: $lang/$($s.n)" }
 
@@ -139,7 +149,14 @@ try {
   }
 }
 finally {
-  # プレビューサーバーを子プロセスごと止める
-  if ($server -and -not $server.HasExited) { taskkill /PID $server.Id /T /F | Out-Null }
+  # このスクリプトが起動したプロセスだけを止める。
+  if ($server -and -not $server.HasExited) { $server.Kill(); $server.WaitForExit() }
   Pop-Location
+  if (Test-Path -LiteralPath $work) {
+    $target = (Resolve-Path -LiteralPath $work).Path
+    $parent = (Resolve-Path -LiteralPath $root).Path
+    if ((Split-Path -Parent $target) -eq $parent -and (Split-Path -Leaf $target) -match '^shots-[a-f0-9]{32}$') {
+      Remove-Item -LiteralPath $target -Recurse -Force
+    }
+  }
 }

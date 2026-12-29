@@ -29,7 +29,7 @@ export type Category =
   | "remote"
   | "hub";
 
-export type View = "all" | "favorite" | "group" | "scene" | "powered" | "attention" | Category;
+export type View = "all" | "rooms" | "favorite" | "group" | "scene" | "powered" | "attention" | Category;
 
 export interface DeviceItem extends Device {
   kind: Kind;
@@ -40,6 +40,24 @@ export interface RemoteItem extends IrRemote {
   category: "remote";
 }
 
+/** ハブやセンサーが測定する周囲の明るさ。段階数は機種によって異なる。 */
+export function lightLevelMax(type: string) {
+  switch (type.toLowerCase()) {
+    case "presence sensor":
+    case "hub 2": return 20;
+    case "home climate panel": return 100;
+    case "hub 3":
+    case "hub 4": return 10;
+    default: return null;
+  }
+}
+
+export function ambientLight(d: DeviceItem, s: Status) {
+  const max = lightLevelMax(d.deviceType);
+  const level = max === 100 ? s.brightness : s.lightLevel;
+  return max && Number.isInteger(level) && level >= 1 && level <= max ? `${level}/${max}` : null;
+}
+
 export function kindOf(type: string): Kind {
   const t = type.toLowerCase();
   if (t === "bot") return "bot";
@@ -48,7 +66,8 @@ export function kindOf(type: string): Kind {
   if (t.includes("bulb") || t.includes("light") || t.includes("lamp")) return "light";
   if (t.includes("curtain") || t.includes("shade") || t.includes("blind")) return "curtain";
   if (t.includes("thermostat")) return "thermostat";
-  if (t.includes("meter") || t === "woiosensor" || t === "hub 2" || t === "hub 3") return "meter";
+  if (t.includes("meter") || t === "woiosensor" || t === "home climate panel"
+    || (t.startsWith("hub") && lightLevelMax(type))) return "meter";
   if (t.includes("sensor") || t.includes("detector")) return "sensor";
   if (t.includes("humidifier")) return "humidifier";
   if (t.includes("fan")) return "fan";
@@ -105,6 +124,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
 
 export const VIEWS: { id: View; icon: IconName }[] = [
   { id: "all", icon: "home" },
+  { id: "rooms", icon: "rooms" },
   { id: "favorite", icon: "star" },
   { id: "group", icon: "layers" },
   { id: "scene", icon: "sparkles" },
@@ -159,29 +179,72 @@ export const thermostatTargetKey = (id: string) => `thermostat:${id}:target`;
 
 export const isPowerOn = (d: DeviceItem, s: Status) =>
   d.kind === "thermostat" ? isThermostatOn(s) :
-  s.power === "on" || s.switchStatus === 1 || s.switch1Status === 1;
+  isDualRelay(d) ? s.switch1Status === 1 || s.switch2Status === 1 :
+  d.kind === "plug" && "switchStatus" in s ? s.switchStatus === 1 :
+  s.power === "on" || s.power === "partial";
+
+export const isDualRelay = (d: DeviceItem) => /^relay switch 2pm$/i.test(d.deviceType);
+
+/** Relay Switch 2PM には共通の default ではなく操作する回路の番号を送る。 */
+export function relayCommand(channel: 1 | 2, on: boolean) {
+  return {
+    command: on ? "turnOn" : "turnOff",
+    parameter: String(channel),
+    patch: { [`switch${channel}Status`]: on ? 1 : 0 },
+  };
+}
+
+/** 状態が判別できないときは、オフや正常と決めつけて操作を促さない。 */
+export function hasKnownState(d: DeviceItem, s: Status) {
+  if (s.onlineStatus === "offline") return false;
+  switch (d.kind) {
+    case "lock": return ["locked", "unlocked", "jammed", "latchBoltLocked"].includes(s.lockState);
+    case "sensor":
+      if (/contact/i.test(d.deviceType)) return ["open", "close", "closed", "timeOutNotClose"].includes(s.openState);
+      if (/water/i.test(d.deviceType)) return s.status === 0 || s.status === 1;
+      if (/presence/i.test(d.deviceType)) return typeof s.detected === "boolean";
+      return typeof s.moveDetected === "boolean";
+    case "thermostat": return (Number.isInteger(s.mode) && s.mode >= 0 && s.mode <= 5)
+      || (s.mode === null && s.power === "on");
+    case "curtain": return Number.isFinite(s.slidePosition) && s.slidePosition >= 0 && s.slidePosition <= 100;
+    case "bot":
+      if (s.deviceMode !== "switchMode") return ["pressMode", "customizeMode"].includes(s.deviceMode);
+      return s.power === "on" || s.power === "off";
+    case "plug":
+      if (isDualRelay(d)) return [0, 1].includes(s.switch1Status) && [0, 1].includes(s.switch2Status);
+      if ("switchStatus" in s) return [0, 1].includes(s.switchStatus);
+      return s.power === "on" || s.power === "off";
+    case "light": case "fan": case "humidifier": return ["on", "off", "partial"].includes(s.power);
+    case "meter": return [s.temperature, s.humidity, s.CO2].some(Number.isFinite) || !!ambientLight(d, s);
+    default: return true;
+  }
+}
 
 /** ON/OFF 操作で楽観的に反映する状態 */
 export function powerPatch(d: DeviceItem, s: Status, on: boolean): Status {
   // オンにした後のモードは API から取得するまで分からないので、いったん不明（null）にする
   if (d.kind === "thermostat") return on ? { mode: null, power: "on" } : { mode: THERMOSTAT_OFF };
-  if ("switchStatus" in s) return { switchStatus: on ? 1 : 0 };
-  if ("switch1Status" in s) return { switch1Status: on ? 1 : 0 };
+  if (d.kind === "plug" && "switchStatus" in s) return { switchStatus: on ? 1 : 0 };
   return { power: on ? "on" : "off" };
 }
 
-export const isLowBattery = (s: Status) => typeof s.battery === "number" && s.battery <= 20;
+export const isLowBattery = (s: Status) => typeof s.battery === "number" && s.battery >= 0 && s.battery <= 20;
 
 export function plugWatts(s: Status) {
+  if (Number.isFinite(s.switch1Power) && Number.isFinite(s.switch2Power)) return s.switch1Power + s.switch2Power;
   return typeof s.weight === "number" ? s.weight : typeof s.power === "number" ? s.power : undefined;
 }
 
 export const fmtNum = (n: unknown, digits = 1) =>
-  typeof n === "number" ? n.toFixed(digits).replace(/\.0$/, "") : "--";
+  typeof n === "number" && Number.isFinite(n) ? n.toFixed(digits).replace(/\.0$/, "") : "--";
 
 export interface StatusEntry {
   data?: Status;
   loading?: boolean;
+  /** 最後の状態取得または操作の反映時刻（ミリ秒）。 */
+  at?: number;
+  /** 施錠・解錠の送信後、実際の状態を確認している間。 */
+  confirming?: boolean;
   /** Rust から返ったエラー（表示時に翻訳する） */
   error?: unknown;
 }
@@ -197,7 +260,18 @@ export interface Summary {
   warn?: boolean;
 }
 
+export function meterSummary(d: DeviceItem, s: Status, t: TFn, includeTemp = true) {
+  const values: string[] = [];
+  if (includeTemp && Number.isFinite(s.temperature)) values.push(`${fmtNum(s.temperature)}℃`);
+  if (Number.isFinite(s.humidity)) values.push(`${fmtNum(s.humidity, 0)}%`);
+  if (Number.isFinite(s.CO2)) values.push(`CO₂ ${s.CO2} ppm`);
+  const light = ambientLight(d, s);
+  if (light) values.push(`${t("hist.light")} ${light}`);
+  return values.join(" · ");
+}
+
 export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
+  if (!hasKnownState(d, s)) return { on: false, sub: t("st.unknown"), toggleable: false, warn: true };
   const onOff = (on: boolean, extra = "") => t(on ? "st.on" : "st.off") + extra;
   switch (d.kind) {
     case "bot": {
@@ -208,6 +282,9 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
     case "plug": {
       const on = isPowerOn(d, s);
       const watt = plugWatts(s);
+      if (isDualRelay(d)) {
+        return { on, sub: `1 · ${onOff(s.switch1Status === 1)}　2 · ${onOff(s.switch2Status === 1)}`, toggleable: false };
+      }
       return { on, sub: onOff(on, watt !== undefined ? ` · ${fmtNum(watt)} W` : ""), toggleable: true };
     }
     case "light": {
@@ -260,20 +337,16 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
           ? t("st.locked")
           : s.lockState === "unlocked"
             ? t("st.unlocked")
-            : s.lockState === "jammed"
-              ? t("st.jammed")
-              : "";
+            : s.lockState === "latchBoltLocked"
+              ? t("st.latch")
+              : s.lockState === "jammed"
+                ? t("st.jammed")
+                : "";
       const door = s.doorState === "opened" || s.doorState === "open" ? ` · ${t("st.doorOpen")}` : "";
       return { on: locked, sub: state + door, toggleable: false, warn: !!door || (!!s.lockState && !locked) };
     }
-    case "meter": {
-      const co2 = typeof s.CO2 === "number" ? ` · CO₂ ${s.CO2}ppm` : "";
-      return {
-        on: true,
-        sub: `${fmtNum(s.temperature)}℃ · ${fmtNum(s.humidity, 0)}%${co2}`,
-        toggleable: false,
-      };
-    }
+    case "meter":
+      return { on: true, sub: meterSummary(d, s, t), toggleable: false };
     case "thermostat": {
       const on = isPowerOn(d, s);
       const mode = THERMOSTAT_MODES.find((m) => m.value === s.mode);
@@ -284,7 +357,7 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
       const type = d.deviceType;
       let on = false;
       let sub = "";
-      if (type.includes("Contact")) {
+      if (/contact/i.test(type)) {
         on = s.openState === "open" || s.openState === "timeOutNotClose";
         sub =
           s.openState === "open"
@@ -294,9 +367,13 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
               : s.openState
                 ? t("st.contactClosed")
                 : "";
-      } else if (type.includes("Water")) {
+      } else if (/water/i.test(type)) {
         on = s.status === 1;
         sub = s.status === 1 ? t("st.leak") : t("st.normal");
+      } else if (/presence/i.test(type)) {
+        on = s.detected;
+        const light = ambientLight(d, s);
+        sub = t(on ? "st.present" : "st.absent") + (light ? ` · ${t("hist.light")} ${light}` : "");
       } else {
         on = !!s.moveDetected;
         sub = s.moveDetected ? t("st.motion") : t("st.noMotion");
@@ -304,7 +381,7 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
       if (s.brightness === "bright" || s.brightness === "dim") {
         sub = `${sub} · ${t(s.brightness === "bright" ? "st.bright" : "st.dim")}`;
       }
-      return { on, sub, toggleable: false, warn: on && !type.includes("Motion") };
+      return { on, sub, toggleable: false, warn: on && /contact|water/i.test(type) };
     }
     case "vacuum": {
       const ws = typeof s.workingStatus === "string" ? s.workingStatus : "";
@@ -363,7 +440,7 @@ export interface Rgb {
 
 /** SwitchBot API の "R:G:B" 文字列を RGB に変換する */
 export function parseRgb(raw: unknown): Rgb | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string" || !/^\s*\d+\s*:\s*\d+\s*:\s*\d+\s*$/.test(raw)) return null;
   const parts = raw.split(":").map((x) => Number(x.trim()));
   if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return null;
   const [r, g, b] = parts.map((n) => Math.round(n));
@@ -374,7 +451,7 @@ export function parseRgb(raw: unknown): Rgb | null {
 /** ステータスから有効な色温度（2700〜6500K）を取り出す */
 export function parseColorTemp(s: Status): number | null {
   const ct = s.colorTemperature;
-  if (typeof ct !== "number" || ct < COLOR_TEMP_MIN || ct > COLOR_TEMP_MAX) return null;
+  if (!Number.isFinite(ct) || ct < COLOR_TEMP_MIN || ct > COLOR_TEMP_MAX) return null;
   return Math.round(ct);
 }
 
@@ -449,7 +526,7 @@ export function resolveLightMode(deviceId: string, s: Status, caps: LightCaps): 
   if (rgb && ct === null) return "color";
   if (ct !== null && rgb) {
     const hint = loadLightModes()[deviceId];
-    if (hint) return hint;
+    if (hint === "color" || hint === "temp") return hint;
     // 両方あり履歴がない場合：255:255:255 でなければカラー優先、白なら色温度優先
     return rgb.r === 255 && rgb.g === 255 && rgb.b === 255 ? "temp" : "color";
   }
@@ -503,7 +580,7 @@ export const COLOR_PRESETS: Rgb[] = [
 
 /** グループに含められる操作可能な物理デバイスか */
 export function isGroupableDevice(d: DeviceItem): boolean {
-  if (d.enableCloudService === false) return false;
+  if (d.enableCloudService === false || isDualRelay(d)) return false;
   return ["light", "plug", "bot", "humidifier", "fan", "curtain"].includes(d.kind);
 }
 

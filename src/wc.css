@@ -76,14 +76,12 @@
   filter: brightness(0.85);
 }
 
-@media (prefers-color-scheme: dark) {
-  .wc-mac,
-  .wc-graphite {
-    --wc-inactive: #4a4a4d;
-  }
-  .wc-graphite .wcb {
-    background: #77777c;
-  }
+:where([data-theme="dark"]) .wc-mac,
+:where([data-theme="dark"]) .wc-graphite {
+  --wc-inactive: #4a4a4d;
+}
+:where([data-theme="dark"]) .wc-graphite .wcb {
+  background: #77777c;
 }
 
 /* ---------- Windows 11（右上に密着） ---------- */
@@ -139,13 +137,11 @@
   color: var(--text-3);
 }
 
-@media (prefers-color-scheme: dark) {
-  .wc-windows .wcb:hover {
-    background: rgba(255, 255, 255, 0.08);
-  }
-  .wc-windows .wcb:active {
-    background: rgba(255, 255, 255, 0.05);
-  }
+:where([data-theme="dark"]) .wc-windows .wcb:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+:where([data-theme="dark"]) .wc-windows .wcb:active {
+  background: rgba(255, 255, 255, 0.05);
 }
 
 /* ---------- GNOME（Adwaita） ---------- */
@@ -183,16 +179,14 @@
   color: var(--text-2);
 }
 
-@media (prefers-color-scheme: dark) {
-  .wc-gnome .wcb {
-    background: rgba(255, 255, 255, 0.1);
-  }
-  .wc-gnome .wcb:hover {
-    background: rgba(255, 255, 255, 0.16);
-  }
-  .wc-gnome .wcb:active {
-    background: rgba(255, 255, 255, 0.22);
-  }
+:where([data-theme="dark"]) .wc-gnome .wcb {
+  background: rgba(255, 255, 255, 0.1);
+}
+:where([data-theme="dark"]) .wc-gnome .wcb:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+:where([data-theme="dark"]) .wc-gnome .wcb:active {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 /* ---------- オリジナル（カプセル） ---------- */
@@ -228,7 +222,7 @@
 }
 
 .wc-original .wcb-close:hover {
-  background: var(--danger);
+  background: var(--danger-solid);
   color: #fff;
 }
 

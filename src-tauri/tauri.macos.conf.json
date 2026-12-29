@@ -3,6 +3,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Switchbotter",
         "width": 1040,
         "height": 700,

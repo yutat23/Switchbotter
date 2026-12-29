@@ -1,18 +1,19 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { Status } from "../api";
+import { groupState, type GroupCommandBuilder } from "../commands";
 import {
   brightnessCommand,
   colorCommand,
   colorTempCommand,
   contrastInk,
   curtainCommand,
+  curtainCanPause,
   isPowerOn,
   lightCapabilities,
   lightSwatchRgb,
   parseColorTemp,
   parseRgb,
   powerPatch,
-  rememberLightMode,
   resolveLightMode,
   rgbToCss,
   type DeviceItem,
@@ -20,17 +21,12 @@ import {
   type LightCaps,
   type Rgb,
 } from "../devices";
-import { useI18n } from "../i18n";
+import { useI18n, type TFn } from "../i18n";
 import type { DeviceGroup } from "../prefs";
 import { Pill, Toggle } from "./Controls";
 import { TileHeader, type FavoriteProps } from "./TileHeader";
 import { Icon, type IconName } from "./Icon";
 import { LightControls } from "./LightControls";
-
-export type GroupCommandBuilder = (
-  device: DeviceItem,
-  status: Status,
-) => { command: string; parameter?: unknown; patch?: Status } | null;
 
 export type GroupCommandFn = (targets: DeviceItem[], build: GroupCommandBuilder) => void;
 
@@ -57,11 +53,9 @@ export function summarizeGroup(
   members: DeviceItem[],
   getStatus: (id: string) => Status,
 ): GroupSummary {
-  const toggleTargets = members.filter((d) => {
-    if (d.kind === "light" || d.kind === "plug" || d.kind === "humidifier" || d.kind === "fan") return true;
-    if (d.kind === "bot") return getStatus(d.deviceId).deviceMode === "switchMode";
-    return false;
-  });
+  // 押すモードの Bot は一括の ON/OFF 操作には含めない。
+  members = members.filter((d) => d.kind !== "bot" || getStatus(d.deviceId).deviceMode === "switchMode");
+  const toggleTargets = members.filter((d) => d.kind !== "curtain");
   const lightMembers = members.filter((d) => d.kind === "light");
   const curtainMembers = members.filter((d) => d.kind === "curtain");
   const allCurtains = members.length > 0 && curtainMembers.length === members.length;
@@ -71,7 +65,7 @@ export function summarizeGroup(
   if (allCurtains) {
     onCount = curtainMembers.filter((d) => {
       const pos = getStatus(d.deviceId).slidePosition;
-      return typeof pos === "number" && pos < 95;
+      return typeof pos === "number" && (d.deviceType === "Blind Tilt" ? pos > 0 && pos < 100 : pos < 95);
     }).length;
   } else if (toggleTargets.length > 0) {
     totalCount = toggleTargets.length;
@@ -138,19 +132,98 @@ export function summarizeGroup(
   };
 }
 
+export function groupLabel(sum: GroupSummary, t: TFn) {
+  if (sum.members.length === 0) return t("grp.noMembers");
+  if (sum.allCurtains) {
+    return sum.onCount > 0
+      ? t("grp.nOpenOf", { on: sum.onCount, total: sum.totalCount })
+      : t("grp.allClosedCount", { total: sum.totalCount });
+  }
+  if (sum.toggleTargets.length > 0) {
+    const state =
+      sum.onCount === 0
+        ? t("grp.allOffCount", { total: sum.totalCount })
+        : sum.onCount === sum.totalCount
+          ? t("grp.allOnCount", { total: sum.totalCount })
+          : t("grp.nOnOf", { on: sum.onCount, total: sum.totalCount });
+    if (sum.on && sum.lightMembers.length > 0) {
+      return `${state} · ${sum.brightness}%`;
+    }
+    return state;
+  }
+  return t("grp.memberCount", { n: sum.members.length });
+}
+
+/** 混在するグループでも電源・調光・カーテンはそれぞれ対応機器だけを操作する。 */
+export function GroupControls({ sum, disabled, onCommand, compact }: {
+  sum: GroupSummary;
+  disabled: boolean;
+  onCommand: GroupCommandFn;
+  compact?: boolean;
+}) {
+  const { t } = useI18n();
+  const curtains = sum.curtainMembers;
+  const pausable = curtains.filter((d) => curtainCanPause(d.deviceType));
+  return (
+    <>
+      {sum.lightMembers.length > 0 && (
+        <LightControls
+          compact={compact}
+          caps={sum.lightCaps}
+          brightness={sum.brightness}
+          colorTemp={sum.colorTemp}
+          rgb={sum.rgb}
+          disabled={disabled}
+          onBrightness={(v) => {
+            const c = brightnessCommand(v);
+            onCommand(sum.lightMembers, () => c);
+          }}
+          onColor={(rgb) => {
+            const c = colorCommand(rgb);
+            const colorLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).color);
+            onCommand(colorLights, () => c);
+          }}
+          onColorTemp={(k) => {
+            const c = colorTempCommand(k);
+            const tempLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).colorTemp);
+            onCommand(tempLights, () => c);
+          }}
+        />
+      )}
+      {curtains.length > 0 && (
+        <div className="btn-row" role="group" aria-label={t("view.curtain")}>
+          {!sum.allCurtains && <Icon name="curtain" size={16} />}
+          <Pill icon="up" disabled={disabled} onClick={() => onCommand(curtains, (d) => curtainCommand(d.deviceType, true))}>
+            {t("dev.open")}
+          </Pill>
+          {pausable.length > 0 && (
+            <Pill icon="pause" disabled={disabled} title={t("dev.pause")}
+              onClick={() => onCommand(pausable, () => ({ command: "pause" }))} />
+          )}
+          <Pill icon="down" disabled={disabled} onClick={() => onCommand(curtains, (d) => curtainCommand(d.deviceType, false))}>
+            {t("dev.close")}
+          </Pill>
+        </div>
+      )}
+    </>
+  );
+}
+
 interface Props extends FavoriteProps {
   group: DeviceGroup;
   members: DeviceItem[];
   statuses: Record<string, StatusEntry>;
   busy: boolean;
   onCommand: GroupCommandFn;
+  onRetry: (ids: string[]) => void;
   onEdit: () => void;
 }
 
-export function GroupCard({ group, members, statuses, busy, favorite, onFavorite, onCommand, onEdit }: Props) {
+export function GroupCard({ group, members, statuses, busy, favorite, onFavorite, onCommand, onRetry, onEdit }: Props) {
   const { t } = useI18n();
   const sum = summarizeGroup(members, (id) => statuses[id]?.data ?? {});
-  const disabled = busy || sum.members.length === 0;
+  const { failed, waiting } = groupState(members, statuses);
+  const disabled = busy || waiting || sum.members.length === 0;
 
   const setPower = (v: boolean) =>
     onCommand(sum.toggleTargets, (d, s) => ({
@@ -160,65 +233,17 @@ export function GroupCard({ group, members, statuses, busy, favorite, onFavorite
     }));
 
   const sub = (() => {
-    if (sum.members.length === 0) return t("grp.noMembers");
-    if (sum.allCurtains) {
-      return sum.onCount > 0
-        ? t("grp.nOpenOf", { on: sum.onCount, total: sum.totalCount })
-        : t("grp.allClosedCount", { total: sum.totalCount });
-    }
-    if (sum.toggleTargets.length > 0) {
-      const state =
-        sum.onCount === 0
-          ? t("grp.allOffCount", { total: sum.totalCount })
-          : sum.onCount === sum.totalCount
-            ? t("grp.allOnCount", { total: sum.totalCount })
-            : t("grp.nOnOf", { on: sum.onCount, total: sum.totalCount });
-      if (sum.on && sum.lightMembers.length > 0) {
-        return `${state} · ${sum.brightness}%`;
-      }
-      return state;
-    }
-    return t("grp.memberCount", { n: sum.members.length });
+    if (failed.length) return t("grp.unavailable", { n: failed.length });
+    if (waiting) return "…";
+    return groupLabel(sum, t);
   })();
 
   let controls: ReactNode = null;
-  if (sum.lightMembers.length > 0) {
-    controls = (
-      <LightControls
-        caps={sum.lightCaps}
-        brightness={sum.brightness}
-        colorTemp={sum.colorTemp}
-        rgb={sum.rgb}
-        disabled={disabled}
-        onBrightness={(v) => {
-          const c = brightnessCommand(v);
-          onCommand(sum.lightMembers, () => c);
-        }}
-        onColor={(rgb) => {
-          const c = colorCommand(rgb);
-          const colorLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).color);
-          colorLights.forEach((d) => rememberLightMode(d.deviceId, "color"));
-          onCommand(colorLights, () => c);
-        }}
-        onColorTemp={(k) => {
-          const c = colorTempCommand(k);
-          const tempLights = sum.lightMembers.filter((d) => lightCapabilities(d.deviceType).colorTemp);
-          tempLights.forEach((d) => rememberLightMode(d.deviceId, "temp"));
-          onCommand(tempLights, () => c);
-        }}
-      />
-    );
-  } else if (sum.allCurtains) {
-    controls = (
-      <div className="btn-row">
-        <Pill icon="up" disabled={disabled} onClick={() => onCommand(sum.curtainMembers, (d) => curtainCommand(d.deviceType, true))}>
-          {t("dev.open")}
-        </Pill>
-        <Pill icon="down" disabled={disabled} onClick={() => onCommand(sum.curtainMembers, (d) => curtainCommand(d.deviceType, false))}>
-          {t("dev.close")}
-        </Pill>
-      </div>
-    );
+  if (failed.length) {
+    controls = <Pill icon="refresh" disabled={busy || failed.some((d) => statuses[d.deviceId].loading)}
+      onClick={() => onRetry(failed.map((d) => d.deviceId))}>{t("upd.retry")}</Pill>;
+  } else if (sum.lightMembers.length || sum.curtainMembers.length) {
+    controls = <GroupControls sum={sum} disabled={disabled} onCommand={onCommand} />;
   }
 
   let tileStyle: CSSProperties | undefined;
@@ -226,10 +251,10 @@ export function GroupCard({ group, members, statuses, busy, favorite, onFavorite
     tileStyle = { "--c": rgbToCss(sum.swatch), "--c-ink": contrastInk(sum.swatch) } as CSSProperties;
   }
 
-  const toggleable = sum.toggleTargets.length > 0;
+  const toggleable = !waiting && sum.toggleTargets.length > 0;
 
   return (
-    <article className={`tile ${sum.catClass}${sum.on ? " on" : ""}${sum.members.length === 0 ? " dim" : ""}`} style={tileStyle}>
+    <article className={`tile ${sum.catClass}${sum.on && !waiting ? " on" : ""}${failed.length ? " warn" : ""}${sum.members.length === 0 ? " dim" : ""}`} style={tileStyle}>
       <TileHeader
         name={group.name}
         icon={sum.icon}
@@ -241,7 +266,8 @@ export function GroupCard({ group, members, statuses, busy, favorite, onFavorite
         disabled={disabled}
         onToggle={toggleable ? () => setPower(!sum.on) : undefined}
       >
-        <button type="button" className="group-badge" title={t("grp.edit")} onClick={onEdit}>
+        <button type="button" className="group-badge" title={t("grp.edit")}
+          aria-label={`${t("grp.edit")} · ${group.name}`} onClick={onEdit}>
           <Icon name="layers" size={13} />
           {sum.members.length}
         </button>

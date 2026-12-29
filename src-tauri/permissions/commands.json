@@ -1,0 +1,43 @@
+{
+  "permission": [
+    {
+      "identifier": "allow-device-control",
+      "description": "各ウィンドウで使う機器・シーンの読み取りと操作",
+      "commands": {
+        "allow": [
+          "has_credentials",
+          "get_devices",
+          "get_device_status",
+          "send_command",
+          "get_scenes",
+          "execute_scene",
+          "is_vibrancy_enabled",
+          "set_idle_release_ready",
+          "release_idle_window"
+        ]
+      }
+    },
+    {
+      "identifier": "allow-management",
+      "description": "メインウィンドウでのアカウント・履歴・自動起動の管理",
+      "commands": {
+        "allow": [
+          "save_credentials",
+          "clear_credentials",
+          "configure_history",
+          "get_history",
+          "save_history_csv",
+          "clear_history",
+          "get_autostart",
+          "set_autostart",
+          "set_tray_labels"
+        ]
+      }
+    },
+    {
+      "identifier": "allow-panel",
+      "description": "クイックパネルからメイン画面への切り替え",
+      "commands": { "allow": ["open_main_window", "hide_tray_panel"] }
+    }
+  ]
+}

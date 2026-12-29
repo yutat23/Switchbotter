@@ -18,7 +18,7 @@ export type UpdateState =
   | { phase: "installing"; version: string }
   | { phase: "error"; kind: "check" | "install"; detail: string; version?: string };
 
-/** 自動確認の間隔（起動直後に1回、その後はこの間隔で確認する） */
+/** ホームの初回表示から確認までの待ち時間と、その後の確認間隔 */
 const AUTO_DELAY_MS = 5_000;
 const AUTO_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const AUTO_KEY = "autoUpdate";
@@ -43,21 +43,24 @@ const subscribe = (l: () => void) => {
 const detailOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** デモモード（ブラウザ）用の更新情報。?update で「新しいバージョンあり」を再現できる */
-const demoUpdate = () => (new URLSearchParams(location.search).has("update") ? "9.9.9" : null);
+let demoInstalled = false;
+const demoUpdate = () => (!demoInstalled && new URLSearchParams(location.search).has("update") ? "9.9.9" : null);
 
 /**
  * 更新を確認する。
  * manual が false（自動確認）のときは、失敗しても画面にエラーを出さない。
  */
 export async function checkForUpdate(manual = true): Promise<void> {
-  if (state.phase === "checking" || state.phase === "downloading" || state.phase === "installing") return;
+  if (updateInProgress()) return;
   const before = state;
   set({ phase: "checking" });
   try {
     let version: string | null;
     if (inTauri) {
       const { check } = await import("@tauri-apps/plugin-updater");
-      pending = await check();
+      const previous = pending;
+      pending = await check({ timeout: 15_000 });
+      if (previous && previous !== pending) void previous.close().catch(() => {});
       version = pending?.version ?? null;
     } else {
       await new Promise((r) => setTimeout(r, 600));
@@ -81,6 +84,9 @@ export async function installUpdate(): Promise<void> {
       await new Promise((r) => setTimeout(r, 150));
     }
     set({ phase: "installing", version });
+    await new Promise((r) => setTimeout(r, 500));
+    demoInstalled = true;
+    set({ phase: "latest" });
     return;
   }
   if (!pending) return;
@@ -124,8 +130,12 @@ export function setAutoCheck(v: boolean) {
   listeners.forEach((l) => l());
 }
 
+export function updateInProgress() {
+  return state.phase === "checking" || state.phase === "downloading" || state.phase === "installing";
+}
+
 /**
- * 起動後と一定間隔ごとに自動で確認する（自動確認がオフなら何もしない）。
+ * ホームの初回表示後と一定間隔ごとに自動で確認する（自動確認がオフなら何もしない）。
  * 戻り値はタイマーの解除関数。
  */
 export function startAutoCheck(): () => void {

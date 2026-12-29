@@ -1,22 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./Icon";
+import type { MenuTarget } from "./SortableGrid";
 
 export type MenuEntry =
   | { label: string; icon?: IconName; onSelect: () => void; danger?: boolean }
   | "separator";
 
-/** macOS 風の右クリックメニュー */
+/** 右クリック・機器名・キーボードから共通の操作を提供する。 */
 export function ContextMenu({
-  x,
-  y,
+  target,
   items,
   onClose,
 }: {
-  x: number;
-  y: number;
+  target: MenuTarget;
   items: MenuEntry[];
   onClose: () => void;
 }) {
+  const { x, y, anchor } = target;
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -24,45 +24,81 @@ export function ContextMenu({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
+    const roomBelow = window.innerHeight - el.offsetHeight - 6;
+    const above = rect.top - el.offsetHeight - 4;
+    const top = y > roomBelow && above >= 6 ? above : Math.min(y, roomBelow);
     setPos({
-      left: Math.min(x, window.innerWidth - width - 6),
-      top: Math.min(y, window.innerHeight - height - 6),
+      left: Math.max(6, Math.min(x, window.innerWidth - el.offsetWidth - 6)),
+      top: Math.max(6, top),
     });
-  }, [x, y]);
+    if (anchor.hasAttribute("aria-haspopup")) anchor.setAttribute("aria-expanded", "true");
+    el.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    return () => { anchor.removeAttribute("aria-expanded"); };
+  }, [x, y, anchor]);
+
+  const dismiss = () => {
+    if (anchor.isConnected) anchor.focus({ preventScroll: true });
+    onClose();
+  };
 
   useEffect(() => {
+    const origin = anchor.getBoundingClientRect();
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
-      if (e.type === "mousedown" && ref.current?.contains(e.target as Node)) return;
+      if (e.target instanceof Node && ref.current?.contains(e.target)) return;
+      if (e.target instanceof Node && anchor.hasAttribute("aria-haspopup") && anchor.contains(e.target)) return;
+      if (e.type === "scroll") {
+        // 画面外の項目にフォーカスした直後には、既に完了したスクロールの通知が届く。
+        const rect = anchor.getBoundingClientRect();
+        if (rect.x === origin.x && rect.y === origin.y) return;
+      }
       onClose();
     };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", close);
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("focusin", close);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
     document.addEventListener("scroll", close, true);
     return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", close);
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("focusin", close);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
       document.removeEventListener("scroll", close, true);
     };
-  }, [onClose]);
+  }, [onClose, anchor]);
 
   return (
-    <div ref={ref} className="context-menu" style={pos} role="menu">
+    <div ref={ref} className="context-menu" style={pos} role="menu"
+      aria-label={anchor.getAttribute("aria-label") ?? undefined}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" || e.key === "Tab") {
+          if (e.key === "Escape") e.preventDefault();
+          e.stopPropagation();
+          dismiss();
+          return;
+        }
+        const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        const i = buttons.indexOf(document.activeElement as HTMLElement);
+        const n = buttons.length;
+        const next = e.key === "Home" ? 0 : e.key === "End" ? n - 1 :
+          e.key === "ArrowDown" ? (i + 1) % n : e.key === "ArrowUp" ? (i + n - 1) % n : -1;
+        if (next < 0) return;
+        e.preventDefault();
+        buttons[next]?.focus();
+      }}
+    >
       {items.map((item, i) =>
         item === "separator" ? (
-          <div key={i} className="menu-sep" />
+          <div key={i} className="menu-sep" role="separator" />
         ) : (
           <button
             key={i}
             role="menuitem"
+            tabIndex={-1}
             className={`menu-item${item.danger ? " danger" : ""}`}
             onClick={() => {
-              onClose();
+              dismiss();
               item.onSelect();
             }}
           >
