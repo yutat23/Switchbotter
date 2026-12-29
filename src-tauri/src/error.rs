@@ -17,11 +17,19 @@ pub struct AppError {
 
 impl AppError {
     pub fn new(code: &'static str) -> Self {
-        Self { code, status: None, detail: None }
+        Self {
+            code,
+            status: None,
+            detail: None,
+        }
     }
 
     pub fn with(code: &'static str, detail: impl ToString) -> Self {
-        Self { code, status: None, detail: Some(detail.to_string()) }
+        Self {
+            code,
+            status: None,
+            detail: Some(detail.to_string()),
+        }
     }
 
     pub fn api(status: i64, message: &str) -> Self {

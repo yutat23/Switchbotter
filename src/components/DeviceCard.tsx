@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { Status } from "../api";
 import {
+  ambientLight,
   brightnessCommand,
   colorCommand,
   colorTempCommand,
@@ -10,6 +11,8 @@ import {
   curtainHasPosition,
   curtainPositionCommand,
   fmtNum,
+  hasStatus,
+  isDualRelay,
   isLowBattery,
   KIND_ICON,
   lightCapabilities,
@@ -18,7 +21,7 @@ import {
   parseRgb,
   plugWatts,
   powerPatch,
-  rememberLightMode,
+  relayCommand,
   resolveLightMode,
   rgbToCss,
   summarize,
@@ -48,7 +51,7 @@ interface Props extends FavoriteProps {
   busy: boolean;
   onRetry: () => void;
   onCommand: CommandFn;
-  /** 温湿度の履歴を開く */
+  /** 環境の履歴を開く */
   onHistory: () => void;
 }
 
@@ -56,10 +59,11 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
   const { t, err } = useI18n();
   const s: Status = entry?.data ?? {};
   const cloudOff = device.enableCloudService === false;
-  const disabled = busy || cloudOff || (!entry?.data && !!entry?.loading);
+  const waiting = hasStatus(device) && (!entry?.data || !!entry.confirming);
+  const disabled = busy || cloudOff || waiting;
   const sum = summarize(device, s, t);
   const failed = entry?.error != null;
-  const on = sum.on && !failed && !!entry?.data && !cloudOff;
+  const on = sum.on && !failed && !waiting && !!entry?.data && !cloudOff;
 
   const setPower = (v: boolean) => onCommand(v ? "turnOn" : "turnOff", "default", powerPatch(device, s, v));
 
@@ -78,6 +82,10 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
       }
       break;
     case "plug": {
+      if (isDualRelay(device)) {
+        controls = <RelayControls device={device} s={s} disabled={disabled} onCommand={onCommand} />;
+        break;
+      }
       const watts = plugWatts(s);
       if (watts !== undefined && on) {
         sub = t("st.on");
@@ -106,12 +114,10 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
             onCommand(c.command, c.parameter, c.patch);
           }}
           onColor={(rgb) => {
-            rememberLightMode(device.deviceId, "color");
             const c = colorCommand(rgb);
             onCommand(c.command, c.parameter, c.patch);
           }}
           onColorTemp={(k) => {
-            rememberLightMode(device.deviceId, "temp");
             const c = colorTempCommand(k);
             onCommand(c.command, c.parameter, c.patch);
           }}
@@ -123,22 +129,42 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
       controls = <CurtainControls device={device} s={s} disabled={disabled} onCommand={onCommand} />;
       break;
     case "lock":
-      controls = <LockButton locked={on} disabled={disabled} onCommand={onCommand} />;
+      controls = s.lockState === "locked" || s.lockState === "unlocked"
+        ? <LockButton locked={on} disabled={disabled} onCommand={onCommand} />
+        : <Pill icon="refresh" onClick={onRetry} disabled={disabled || entry?.loading}>{t("menu.refresh")}</Pill>;
       break;
-    case "meter":
+    case "sensor": {
+      const light = ambientLight(device, s);
+      if (light) {
+        readout = <HistoryButton device={device} onClick={onHistory}><Icon name="sun" /> {light}</HistoryButton>;
+        sub = t(s.detected ? "st.present" : "st.absent");
+      }
+      break;
+    }
+    case "meter": {
+      const light = ambientLight(device, s);
+      const hasTemp = Number.isFinite(s.temperature);
+      const hasHumidity = Number.isFinite(s.humidity);
+      const co2 = Number.isFinite(s.CO2) ? `CO₂ ${s.CO2} ppm` : null;
+      const extra = light ? `${t("hist.light")} ${light}` : co2;
       readout = (
-        <HistoryButton onClick={onHistory}>
-          {fmtNum(s.temperature)}
-          <small>℃</small>
-          <span className="readout-sub"><Icon name="drop" size={16} />{fmtNum(s.humidity, 0)}%</span>
+        <HistoryButton device={device} onClick={onHistory}>
+          {hasTemp && <>{fmtNum(s.temperature)}<small>℃</small></>}
+          {hasHumidity && <span className={hasTemp ? "readout-sub" : undefined}>
+            <Icon name="drop" size={16} />{fmtNum(s.humidity, 0)}%
+          </span>}
+          {!hasTemp && !hasHumidity && (light || co2)}
         </HistoryButton>
       );
-      sub = typeof s.CO2 === "number" ? `CO₂ ${s.CO2} ppm` : t(viewKey("climate"));
+      sub = hasTemp || hasHumidity ? extra ?? t(viewKey("climate")) : t(light ? "hist.light" : "hist.co2");
       break;
+    }
     case "thermostat": {
       const mode = THERMOSTAT_MODES.find((m) => m.value === s.mode);
       sub = t(mode ? mode.key : sum.on ? "st.on" : "st.off");
-      readout = <HistoryButton onClick={onHistory}>{fmtNum(s.temperature)}<small>℃</small></HistoryButton>;
+      if (Number.isFinite(s.temperature)) {
+        readout = <HistoryButton device={device} onClick={onHistory}>{fmtNum(s.temperature)}<small>℃</small></HistoryButton>;
+      }
       controls = <ThermostatControls deviceId={device.deviceId} s={s} disabled={disabled} onCommand={onCommand} />;
       break;
     }
@@ -167,9 +193,11 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
     }
   }
 
-  if (cloudOff || failed || (!entry?.data && entry?.loading)) {
+  if (cloudOff || failed || waiting) {
     readout = null;
+    controls = null;
     if (cloudOff) sub = t("st.cloudOff");
+    else if (entry?.confirming) sub = t("st.confirming");
     else if (failed) {
       sub = <span className="err">{err(entry.error)}</span>;
       controls = (
@@ -179,7 +207,7 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
   }
 
   const battery = typeof s.battery === "number" ? s.battery : undefined;
-  const iconName = device.kind === "lock" && !failed && !on && s.lockState ? "unlock" : KIND_ICON[device.kind];
+  const iconName = device.kind === "lock" && !waiting && s.lockState === "unlocked" ? "unlock" : KIND_ICON[device.kind];
 
   let tileStyle: CSSProperties | undefined;
   if (device.kind === "light" && on) {
@@ -191,7 +219,7 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
 
   return (
     <article
-      className={`tile cat-${device.category}${on ? " on" : ""}${sum.warn ? " warn" : ""}${cloudOff ? " dim" : ""}`}
+      className={`tile cat-${device.category}${on ? " on" : ""}${failed || (sum.warn && !waiting && !cloudOff) ? " warn" : ""}${cloudOff ? " dim" : ""}`}
       style={tileStyle}
     >
       <TileHeader
@@ -200,7 +228,7 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
         icon={iconName}
         sub={sub}
         on={on}
-        busy={busy || (entry?.loading && !!entry.data)}
+        busy={busy || entry?.confirming || (entry?.loading && !!entry.data)}
         favorite={favorite}
         onFavorite={onFavorite}
         disabled={disabled}
@@ -221,14 +249,40 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
   );
 }
 
-/** 現在の温度の表示。押すと履歴を開く */
-function HistoryButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+/** 現在の測定値の表示。押すと履歴を開く */
+function HistoryButton({ device, onClick, children }: { device: DeviceItem; onClick: () => void; children: ReactNode }) {
   const { t } = useI18n();
   return (
     <button type="button" className="readout readout-btn" title={t("hist.open")} onClick={onClick}>
+      <span className="sr-only">{device.deviceName} · {t("hist.open")} · </span>
       {children}
       <span className="readout-chart"><Icon name="chart" size={16} /></span>
     </button>
+  );
+}
+
+export function RelayControls({ device, s, disabled, onCommand }: {
+  device: DeviceItem; s: Status; disabled: boolean; onCommand: CommandFn;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="relay-channels">
+      {([1, 2] as const).map((n) => {
+        const on = s[`switch${n}Status`] === 1;
+        const watts = s[`switch${n}Power`];
+        const label = t("dev.channel", { n });
+        return (
+          <div key={n}>
+            <span>{label}</span>
+            <small>{Number.isFinite(watts) ? `${fmtNum(watts)} W` : t(on ? "st.on" : "st.off")}</small>
+            <Toggle label={`${device.deviceName} · ${label}`} checked={on} disabled={disabled} onChange={(v) => {
+              const c = relayCommand(n, v);
+              onCommand(c.command, c.parameter, c.patch);
+            }} />
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -295,9 +349,17 @@ export function LockButton({
   const [confirming, setConfirming] = useState(false);
   useEffect(() => {
     if (!confirming) return;
-    const timer = setTimeout(() => setConfirming(false), 3000);
-    return () => clearTimeout(timer);
-  }, [confirming]);
+    const cancel = () => setConfirming(false);
+    if (!locked || disabled) return cancel();
+    const timer = setTimeout(cancel, 3000);
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", cancel);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", cancel);
+    };
+  }, [confirming, locked, disabled]);
 
   if (!locked) {
     return (
@@ -311,6 +373,7 @@ export function LockButton({
       icon="unlock"
       tone={confirming ? "danger" : undefined}
       disabled={disabled}
+      onBlur={() => setConfirming(false)}
       onClick={() => {
         if (confirming) {
           setConfirming(false);

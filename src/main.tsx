@@ -2,17 +2,18 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App, { IS_PANEL } from "./App";
 import { api, isMac } from "./api";
+import { initTheme, setVibrancy } from "./theme";
 import "./styles.css";
-import "./panel.css";
 import "./wc.css";
 
 const root = document.documentElement;
+initTheme();
 root.classList.toggle("mac", isMac);
 root.classList.toggle("is-panel", IS_PANEL);
 // すりガラス効果が使えたときだけ背景を透過させる
 api
   .isVibrancy()
-  .then((v) => root.classList.toggle("vibrancy", v))
+  .then(setVibrancy)
   .catch(() => {});
 
 // ネイティブアプリらしく、入力欄以外ではブラウザの右クリックメニューを出さない

@@ -77,7 +77,7 @@ export function SummaryChips({
     const readings: Reading[] = [];
     for (const d of targets) {
       const entry = statuses[d.deviceId];
-      if (entry?.data && entry.error == null) readings.push({ d, s: entry.data, summary: summarize(d, entry.data, t) });
+      if (entry?.data && !entry.confirming && entry.error == null) readings.push({ d, s: entry.data, summary: summarize(d, entry.data, t) });
     }
     const warn = failed || readings.some(({ summary }) => summary.warn);
     const label = t(cat === "switch" ? "chip.switch" : viewKey(cat));

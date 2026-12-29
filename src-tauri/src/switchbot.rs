@@ -13,6 +13,45 @@ use crate::error::{AppError, AppResult};
 
 const BASE_URL: &str = "https://api.switch-bot.com/v1.1";
 
+/// URL の 1 セグメント、履歴ファイルの名前として扱える ID だけを受け付ける。
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+pub fn check_id(id: &str) -> AppResult<()> {
+    if valid_id(id) {
+        Ok(())
+    } else {
+        Err(AppError::new("invalidId"))
+    }
+}
+
+fn parse_response(mut v: Value) -> AppResult<Value> {
+    match v["statusCode"].as_i64() {
+        Some(100) => Ok(v["body"].take()),
+        Some(code) => Err(AppError::api(code, v["message"].as_str().unwrap_or(""))),
+        None => Err(AppError::new("invalidResponse")),
+    }
+}
+
+/// オフライン時の前回値や、別の機器の値を履歴へ記録しない。
+pub fn check_status(id: &str, status: &Value) -> AppResult<()> {
+    if status.as_object().is_none_or(|obj| obj.is_empty())
+        || status
+            .get("deviceId")
+            .is_some_and(|v| v.as_str() != Some(id))
+    {
+        return Err(AppError::new("invalidResponse"));
+    }
+    if status["onlineStatus"] == "offline" {
+        return Err(AppError::api(161, ""));
+    }
+    Ok(())
+}
+
 /// 署名付きリクエストを送り、成功時はレスポンスの `body` を返す
 pub async fn request(
     client: &Client,
@@ -44,7 +83,10 @@ pub async fn request(
         req = req.body(b.to_string());
     }
 
-    let res = req.send().await.map_err(|e| AppError::with("network", e))?;
+    let res = req
+        .send()
+        .await
+        .map_err(|e| AppError::with("network", e.without_url()))?;
 
     match res.status() {
         // 401 は認証失敗だけでなく、1日の呼び出し上限（10,000回）超過でも返る（公式 README の Request limit）。
@@ -56,11 +98,49 @@ pub async fn request(
         _ => {}
     }
 
-    let v: Value = res.json().await.map_err(|e| AppError::with("parse", e))?;
-    let code = v["statusCode"].as_i64().unwrap_or(-1);
-    if code == 100 {
-        Ok(v["body"].clone())
-    } else {
-        Err(AppError::api(code, v["message"].as_str().unwrap_or("")))
+    parse_response(
+        res.json()
+            .await
+            .map_err(|e| AppError::with("parse", e.without_url()))?,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn 機器とシーンのidはパスの一部だけを許可する() {
+        for id in ["210", "T02-20200804130110", "remote_2"] {
+            assert!(check_id(id).is_ok());
+        }
+        for id in ["", "../config", "x?param", "/devices", "x#y", "%2f"] {
+            assert_eq!(check_id(id).unwrap_err().code, "invalidId");
+        }
+    }
+
+    #[test]
+    fn 不明な応答と機器のエラーを区別する() {
+        assert_eq!(
+            parse_response(json!({"statusCode":100, "body":[]})).unwrap(),
+            json!([])
+        );
+        assert_eq!(
+            parse_response(json!({})).unwrap_err().code,
+            "invalidResponse"
+        );
+        let err = parse_response(json!({"statusCode":171, "message":"offline"})).unwrap_err();
+        assert_eq!(err.status, Some(171));
+        assert_eq!(err.detail.as_deref(), Some("offline"));
+        assert!(check_status("a", &json!({"deviceId":"a","temperature":21})).is_ok());
+        assert!(check_status("a", &json!({"deviceId":"b"})).is_err());
+        assert_eq!(
+            check_status("a", &json!({"onlineStatus":"offline"}))
+                .unwrap_err()
+                .status,
+            Some(161)
+        );
+        assert!(check_status("a", &json!({})).is_err());
     }
 }

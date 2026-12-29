@@ -1,13 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, inTauri, loadLocal, saveLocal } from "../api";
-import de from "./de";
-import en from "./en";
-import fr from "./fr";
+import { inTauri, loadChoice, saveLocal } from "../api";
 import ja from "./ja";
-import ko from "./ko";
 import type { Dict, MessageKey } from "./types";
-import zhCN from "./zh-CN";
-import zhTW from "./zh-TW";
 
 export type { MessageKey } from "./types";
 
@@ -25,7 +19,15 @@ export const LANGS = [
 export type Lang = (typeof LANGS)[number]["code"];
 export type LangSetting = Lang | "system";
 
-const DICTS: Record<Lang, Dict> = { ja, en, "zh-CN": zhCN, "zh-TW": zhTW, ko, de, fr };
+// 日本語はエラー文言のフォールバックにも使う。ほかの辞書は選択されたときだけ開く。
+const dictionaries = {
+  en: () => import("./en"),
+  de: () => import("./de"),
+  fr: () => import("./fr"),
+  ko: () => import("./ko"),
+  "zh-CN": () => import("./zh-CN"),
+  "zh-TW": () => import("./zh-TW"),
+} satisfies Record<Exclude<Lang, "ja">, () => Promise<{ default: Dict }>>;
 
 /** OS（WebView）の言語設定から表示言語を決める。該当がなければ英語 */
 export function detectLang(): Lang {
@@ -45,8 +47,7 @@ export const resolveLang = (s: LangSetting): Lang => (s === "system" ? detectLan
 export type Params = Record<string, string | number>;
 export type TFn = (key: MessageKey, params?: Params) => string;
 
-export function makeT(lang: Lang): TFn {
-  const dict = DICTS[lang];
+export function makeT(dict: Dict): TFn {
   return (key, params) => {
     const s: string = dict[key] ?? ja[key] ?? key;
     if (!params) return s;
@@ -87,26 +88,47 @@ interface I18n {
   err: (e: unknown) => string;
 }
 
-const I18nContext = createContext<I18n | null>(null);
+// 開発中に辞書だけが再読み込みされても、各画面から同じコンテキストを参照する。
+const I18nContext: React.Context<I18n | null> = import.meta.hot?.data.context ?? createContext<I18n | null>(null);
+if (import.meta.hot) import.meta.hot.data.context = I18nContext;
 
 const STORAGE_KEY = "lang";
+function readLanguage() {
+  const requested = !inTauri && typeof location !== "undefined" ? new URLSearchParams(location.search).get("lang") : null;
+  const initial = LANGS.find(({ code }) => code === requested)?.code ?? "system";
+  return loadChoice<LangSetting>(STORAGE_KEY, ["system", ...LANGS.map((l) => l.code)], initial);
+}
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [setting, setSettingState] = useState<LangSetting>(() => loadLocal<LangSetting>(STORAGE_KEY, "system"));
-  const lang = resolveLang(setting);
-  const t = useMemo(() => makeT(lang), [lang]);
+  const [setting, setSettingState] = useState<LangSetting>(readLanguage);
+  const requested = resolveLang(setting);
+  // 初期辞書も読み込み済みとして扱い、言語を切り替えてもホームや設定を作り直さない。
+  const [loaded, setLoaded] = useState<{ lang: Lang; dict: Dict } | undefined>(
+    () => requested === "ja" ? { lang: "ja", dict: ja } : undefined,
+  );
+  const lang = requested === "ja" ? "ja" : loaded?.lang ?? "ja";
+  const dict = lang === "ja" ? ja : loaded!.dict;
+  const t = useMemo(() => makeT(dict), [dict]);
+
+  useEffect(() => {
+    if (requested === "ja") return;
+    let active = true;
+    dictionaries[requested]().then(
+      (module) => { if (active) setLoaded({ lang: requested, dict: module.default }); },
+      () => { if (active) setLoaded({ lang: "ja", dict: ja }); },
+    );
+    return () => { active = false; };
+  }, [requested]);
 
   const setSetting = useCallback((s: LangSetting) => {
     setSettingState(s);
     saveLocal(STORAGE_KEY, s);
   }, []);
-  const reload = useCallback(() => setSettingState(loadLocal<LangSetting>(STORAGE_KEY, "system")), []);
+  const reload = useCallback(() => setSettingState(readLanguage()), []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
-    // トレイメニューの文言も合わせる
-    if (inTauri) api.setTrayLabels(t("tray.open"), t("tray.quit")).catch(() => {});
-  }, [lang, t]);
+  }, [lang]);
 
   // 別ウィンドウ（メイン ⇔ クイックパネル）で言語が変わったら追従する
   useEffect(() => {
@@ -119,6 +141,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     () => ({ lang, setting, setSetting, reload, t, err: (e) => errorMessage(e, t) }),
     [lang, setting, setSetting, reload, t],
   );
+  if (requested !== "ja" && !loaded) return <div className="splash" data-tauri-drag-region />;
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

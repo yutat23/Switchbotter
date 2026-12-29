@@ -1,5 +1,8 @@
 // お気に入り・非表示・並び順の保存（メインウィンドウとクイックパネルで共有）
-import { loadLocal, saveLocal } from "./api";
+import { isRecord, loadLocal, saveLocal } from "./api";
+import type { Room } from "./rooms";
+
+export const INTERVALS = [0, 1, 5, 15, 30] as const;
 
 export interface DeviceGroup {
   id: string;
@@ -17,22 +20,60 @@ export interface Prefs {
   /** デバイス・リモコン・グループ・シーンの ID を表示順に並べたもの */
   order: string[];
   groups: DeviceGroup[];
+  rooms: Room[];
+}
+
+function validId(id: unknown): id is string {
+  return typeof id === "string" && !!id.trim() && !(id in Object.prototype);
+}
+
+export function uniqueIds(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.filter(validId))] : [];
+}
+
+function loadCollections(key: "groups"): DeviceGroup[];
+function loadCollections(key: "rooms"): Room[];
+function loadCollections(key: "groups" | "rooms") {
+  const seen = new Set<string>();
+  const used = new Set<string>();
+  return loadLocal<unknown[]>(key, []).flatMap((raw) => {
+    if (!isRecord(raw) || !validId(raw.id) || seen.has(raw.id)
+      || typeof raw.name !== "string" || !raw.name.trim()) return [];
+    seen.add(raw.id);
+    const deviceIds = uniqueIds(raw.deviceIds).filter((id) => !used.has(id));
+    const item = { id: raw.id, name: raw.name, deviceIds };
+    if (key === "groups") return [item];
+    // 古い設定や中断した編集に重複があれば、最初の部屋に所属させる。
+    deviceIds.forEach((id) => used.add(id));
+    const sources: Room["sources"] = {};
+    if (isRecord(raw.sources)) {
+      for (const metric of ["temperature", "humidity", "co2", "light"] as const) {
+        const source = raw.sources[metric];
+        if (validId(source) && deviceIds.includes(source)) sources[metric] = source;
+      }
+    }
+    return [{ ...item, sources }];
+  });
 }
 
 export function loadPrefs(): Prefs {
   return {
-    favorites: loadLocal<string[]>("favorites", []),
-    hidden: loadLocal<string[]>("hidden", []),
-    order: loadLocal<string[]>("order", []),
-    groups: loadLocal<DeviceGroup[]>("groups", []),
+    favorites: uniqueIds(loadLocal("favorites", [])),
+    hidden: uniqueIds(loadLocal("hidden", [])),
+    order: uniqueIds(loadLocal("order", [])),
+    groups: loadCollections("groups"),
+    rooms: loadCollections("rooms"),
   };
 }
 
-export function savePrefs(p: Prefs) {
-  saveLocal("favorites", p.favorites);
-  saveLocal("hidden", p.hidden);
-  saveLocal("order", p.order);
-  saveLocal("groups", p.groups);
+export const PREF_KEYS = ["favorites", "hidden", "order", "groups", "rooms"] as const;
+
+export function savePrefs(p: Prefs, previous?: Prefs) {
+  let saved = true;
+  for (const key of PREF_KEYS) {
+    if (p[key] !== previous?.[key] && !saveLocal(key, p[key])) saved = false;
+  }
+  return saved;
 }
 
 /** 保存された順に並べる。未登録のものは元の順で末尾に置く */
@@ -49,17 +90,26 @@ export function sortByOrder<T>(items: T[], getId: (t: T) => string, order: strin
  * グリッド内の ID が占めていた位置に、新しい順で入れ直す。
  */
 export function applyReorder(order: string[], allIds: string[], next: string[]): string[] {
-  const known = new Set(order);
-  const full = [...order, ...allIds.filter((id) => !known.has(id))];
-  const moved = new Set(next);
+  const full = [...new Set([...order, ...allIds])];
+  const known = new Set(full);
+  const moved = new Set(next.filter((id) => known.has(id)));
+  const sequence = [...moved];
   let i = 0;
-  return full.map((id) => (moved.has(id) ? next[i++] : id));
+  return full.map((id) => (moved.has(id) ? sequence[i++] : id));
+}
+
+/** ドラッグとメニューの並べ替えで同じ挿入位置を使う。 */
+export function moveItem<T>(items: T[], from: number, to: number) {
+  if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return items;
+  const next = items.slice();
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 }
 
 export const toggleIn = <T extends string>(list: T[], id: T) =>
   list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
-// ---------- メインウィンドウが書き、クイックパネルが読むキャッシュ ----------
+// ---------- メインウィンドウとクイックパネルで共有するキャッシュ ----------
 
 export const CACHE = {
   list: "cache:list",
@@ -67,7 +117,26 @@ export const CACHE = {
   statuses: "cache:statuses",
 } as const;
 
-export interface StatusCache {
-  at: number;
-  data: Record<string, Record<string, unknown>>;
+type CatalogKey = typeof CACHE.list | typeof CACHE.scenes;
+
+/** メイン画面を開かない使い方でも、削除・変更した機器やシーンが残り続けないようにする。 */
+export function cacheCatalog(key: CatalogKey, value: unknown, now = Date.now()) {
+  return saveLocal(key, { at: now, value });
+}
+
+export function readCatalog(key: CatalogKey, now = Date.now()) {
+  const saved = loadLocal<unknown>(key, null);
+  if (!isRecord(saved) || typeof saved.at !== "number" || !Number.isSafeInteger(saved.at)) return null;
+  const age = now - saved.at;
+  return age >= 0 && age < 60 * 60_000 ? saved.value : null;
+}
+
+export function clearDeviceCache() {
+  for (const key of Object.values(CACHE)) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // 保存領域が使えない場合も、連携解除は続ける。
+    }
+  }
 }

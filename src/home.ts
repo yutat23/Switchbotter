@@ -1,6 +1,23 @@
-import { hasStatus, isLowBattery, summarize, type DeviceItem, type StatusEntry, type View } from "./devices";
+import { hasStatus, isDualRelay, isLowBattery, summarize, type DeviceItem, type StatusEntry, type View } from "./devices";
 import type { TFn } from "./i18n";
 import type { Prefs } from "./prefs";
+
+/** 名前の重複判定では大文字や全角・半角の違いを無視する。 */
+export const nameKey = (s: string) => s.trim().normalize("NFKC").toLowerCase();
+
+function searchKey(s: string) {
+  return nameKey(s).replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+}
+
+/** 空白区切りの全キーワードを部屋・機器名・機種などのどこかに含むか。 */
+export function makeMatcher(query: string) {
+  const terms = searchKey(query).split(/\s+/).filter(Boolean);
+  return (...fields: string[]) => {
+    if (!terms.length) return true;
+    const haystack = searchKey(fields.join("\n"));
+    return terms.every((term) => haystack.includes(term));
+  };
+}
 
 /** 取得対象・リクエスト数は変えず、ホームの上部にある機器から読み込む。 */
 export function statusQueue(devices: DeviceItem[], prefs: Prefs): string[] {
@@ -29,8 +46,8 @@ export function quickViews(devices: DeviceItem[], statuses: Record<string, Statu
     }
     if (!entry?.data) continue;
     const state = summarize(d, entry.data, t);
-    if (state.on && state.toggleable) powered.add(id);
-    if (state.warn || isLowBattery(entry.data)) attention.add(id);
+    if (state.on && (state.toggleable || isDualRelay(d))) powered.add(id);
+    if (entry.confirming || state.warn || isLowBattery(entry.data)) attention.add(id);
   }
   return { powered, attention };
 }

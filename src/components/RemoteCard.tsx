@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { loadLocal, saveLocal } from "../api";
-import { AC_FANS, AC_MODES, acParam, DEFAULT_AC, irKeys, remoteKindOf, type AcState, type RemoteItem } from "../devices";
+import { useState } from "react";
+import { AC_FANS, AC_MODES, acParam, remoteKindOf, type AcState, type RemoteItem } from "../devices";
+import { useRemoteState } from "../useRemoteState";
 import { useI18n, type TFn } from "../i18n";
 import { Pill, Segmented, Toggle } from "./Controls";
 import { TileHeader, type FavoriteProps } from "./TileHeader";
@@ -18,31 +18,11 @@ interface Props extends FavoriteProps {
 export function RemoteCard({ remote, busy, favorite, onFavorite, onCommand }: Props) {
   const { t } = useI18n();
   const kind = remoteKindOf(remote.remoteType);
-  const keys = irKeys(remote.deviceId);
-  const [on, setOnState] = useState<boolean>(() => loadLocal(keys.on, false));
-  const [ac, setAcState] = useState<AcState>(() => loadLocal(keys.ac, DEFAULT_AC));
+  const { on, setOn, ac, setAc } = useRemoteState(remote.deviceId);
   const [diyButton, setDiyButton] = useState("");
 
-  // クイックパネルで操作された状態を、ウィンドウに戻ってきたときに反映する
-  useEffect(() => {
-    const sync = () => {
-      setOnState(loadLocal(keys.on, false));
-      setAcState(loadLocal(keys.ac, DEFAULT_AC));
-    };
-    window.addEventListener("focus", sync);
-    return () => window.removeEventListener("focus", sync);
-  }, [keys.on, keys.ac]);
-
-  const setOn = (v: boolean) => {
-    setOnState(v);
-    saveLocal(keys.on, v);
-  };
-
   const sendAc = async (next: AcState) => {
-    if (await onCommand("setAll", acParam(next))) {
-      setAcState(next);
-      saveLocal(keys.ac, next);
-    }
+    if (await onCommand("setAll", acParam(next))) setAc(next);
   };
 
   const power = async (v: boolean) => {
@@ -73,6 +53,7 @@ export function RemoteCard({ remote, busy, favorite, onFavorite, onCommand }: Pr
           </label>
         </div>
         <Segmented
+          label={t("th.mode")}
           options={AC_MODES.map((m) => ({ value: m.value, label: t(m.key) }))}
           value={ac.mode}
           disabled={busy}
