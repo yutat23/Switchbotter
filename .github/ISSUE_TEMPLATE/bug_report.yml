@@ -1,24 +1,24 @@
-name: 不具合の報告 / Bug report
-description: うまく動かないところを教えてください / Tell us what is not working
+name: Bug report / 不具合の報告
+description: Tell us what is not working / うまく動かないところを教えてください
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        日本語でも英語でもかまいません。Issue は誰でも読めるので、**トークン、シークレット、機器の ID は書かないでください**。スクリーンショットに写っていないかもご確認ください。
+        English or Japanese is fine. Issues are public, so **do not include your token, secret or device IDs**, and check your screenshots for them.
 
-        Japanese or English is fine. Issues are public, so **do not include your token, secret or device IDs**, and check your screenshots for them.
+        英語でも日本語でもかまいません。Issue は誰でも読めるので、**トークン、シークレット、機器の ID は書かないでください**。スクリーンショットに写っていないかもご確認ください。
   - type: textarea
     id: what-happened
     attributes:
-      label: 何が起きましたか？ / What happened?
-      description: 期待していた動作と、表示されたエラーもあれば書いてください。 / Include what you expected and any error message.
+      label: What happened? / 何が起きましたか？
+      description: Include what you expected and any error message. / 期待していた動作と、表示されたエラーもあれば書いてください。
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: 再現手順 / Steps to reproduce
+      label: Steps to reproduce / 再現手順
       placeholder: |
         1.
         2.
@@ -26,8 +26,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: Switchbotter のバージョン / Switchbotter version
-      description: 設定画面のいちばん下に表示されています。 / Shown at the bottom of Settings.
+      label: Switchbotter version / Switchbotter のバージョン
+      description: Shown at the bottom of Settings. / 設定画面のいちばん下に表示されています。
       placeholder: "0.4.1"
     validations:
       required: true
@@ -45,10 +45,10 @@ body:
   - type: input
     id: device
     attributes:
-      label: 機器の種類 / Device model
-      description: 特定の機器で起きる場合は書いてください。 / If it happens with a specific device.
+      label: Device model / 機器の種類
+      description: If it happens with a specific device. / 特定の機器で起きる場合は書いてください。
       placeholder: Smart Lock Pro, Hub 2
   - type: textarea
     id: extra
     attributes:
-      label: 補足・スクリーンショット / Additional details or screenshots
+      label: Additional details or screenshots / 補足・スクリーンショット
