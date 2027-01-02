@@ -16,6 +16,26 @@ const tr = (k) => k;
 
 beforeEach(() => storage.clear());
 
+test("要確認の理由が重なる機器は1台と数え、古い状態と未確認の施錠を区別する", () => {
+  const targets = [
+    item("Contact Sensor", "window"), item("Smart Lock Pro", "checking"), item("Smart Lock Pro", "mismatch"),
+    item("Plug Mini (JP)", "offline"), item("Meter", "normal"), item("Meter", "empty"),
+  ];
+  const views = quickViews(targets, {
+    window: { data: { openState: "open", battery: 20 } },
+    checking: { confirming: true },
+    mismatch: { data: { lockState: "locked" }, lockMismatch: true },
+    offline: { data: { battery: 1, power: "on" }, error: { code: "network" } },
+    normal: { data: { temperature: 24, battery: 21 } },
+    empty: { data: { temperature: 21, battery: 0 } },
+  }, tr);
+  assert.deepEqual([...views.attention], ["window", "checking", "mismatch", "offline", "empty"]);
+  assert.deepEqual([...views.warning], ["window", "checking", "mismatch"]);
+  assert.deepEqual([...views.battery], ["window", "empty"]);
+  assert.deepEqual([...views.failed], ["offline"]);
+  assert.equal(views.powered.size, 0);
+});
+
 test("並べ替えは元の配列を変更せず、前後への移動・範囲外・同じ位置を扱える", () => {
   const ids = Object.freeze(["A", "B", "C", "D"]);
   assert.deepEqual(moveItem(ids, 0, 2), ["B", "C", "A", "D"]);

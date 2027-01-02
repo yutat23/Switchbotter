@@ -63,6 +63,9 @@ let configured = !params.has("setup");
 let keychainError = params.has("keychain-error");
 let autostart = false;
 let cleared = false;
+let configError = params.has("config-error");
+const failWrite = new Set(params.get("write-error")?.split(",").filter(Boolean));
+const failedWrites = new Set<string>();
 
 /** デモ用の履歴。1日の温度変化をまねた値を10分ごとに作り、途中に記録の途切れを入れる */
 function mockHistory(id: string, since: number) {
@@ -98,6 +101,10 @@ const scenes = [
 ];
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// メインとトレイを別タブで開いても、同じデモ機器を操作できるようにする。
+const demoKey = (id: string) => `demo:device:${id}`;
+const demoStatus = (id: string) => ({ ...loadLocal(demoKey(id), statuses[id]) });
 
 try {
   // ?rooms は初回のデモ専用。編集・削除済みの部屋は上書きしない。
@@ -140,9 +147,11 @@ export async function mockInvoke(cmd: string, args: Record<string, any> = {}): P
       return configured;
     case "save_credentials":
       configured = true;
-      return;
+      return devices;
     case "clear_credentials":
       configured = false;
+      saveLocal("historyBackground", false);
+      for (const id of Object.keys(statuses)) localStorage.removeItem(demoKey(id));
       return;
     case "is_vibrancy_enabled":
       return false;
@@ -152,24 +161,44 @@ export async function mockInvoke(cmd: string, args: Record<string, any> = {}): P
       autostart = args.enabled;
       return;
     case "get_devices":
+      if (params.has("catalog-error")) throw { code: "network", detail: "Demo" };
       return devices;
     case "get_device_status":
       if (offline.has(args.deviceId)) throw { code: "api", status: 161 };
-      return { ...statuses[args.deviceId] };
+      if (failWrite.delete(args.deviceId)) {
+        failedWrites.add(args.deviceId);
+        window.dispatchEvent(new CustomEvent("history-write-failed", { detail: args.deviceId }));
+      } else if (failedWrites.delete(args.deviceId)) {
+        window.dispatchEvent(new CustomEvent("history-recorded", { detail: args.deviceId }));
+      }
+      return demoStatus(args.deviceId);
     case "configure_history": {
+      if (configError) {
+        configError = false;
+        throw { code: "history", detail: "Demo" };
+      }
       if (typeof args.background === "boolean") saveLocal("historyBackground", args.background);
       if (args.deviceIds) saveLocal("demo:historyCount", args.deviceIds.length);
-      return { background: loadLocal("historyBackground", false), count: loadLocal("demo:historyCount", 0) };
+      return { background: loadLocal("historyBackground", false), count: loadLocal("demo:historyCount", 0), failed: [...failedWrites] };
     }
     case "get_history":
       return cleared ? [] : mockHistory(args.deviceId, args.since);
     case "clear_history":
       cleared = true;
+      failedWrites.clear();
       return;
     case "get_scenes":
       return scenes;
+    case "execute_scene": {
+      const morning = args.sceneId === "sc1";
+      for (const id of ["L1", "L2", "L3", "L4"]) {
+        saveLocal(demoKey(id), { ...demoStatus(id), power: morning ? "on" : "off" });
+      }
+      saveLocal(demoKey("C1"), { ...demoStatus("C1"), slidePosition: morning ? 0 : 100 });
+      return {};
+    }
     case "send_command": {
-      const cur = statuses[args.deviceId];
+      const cur = demoStatus(args.deviceId);
       if (cur) {
         const on = args.command === "turnOn";
         if (args.command === "lock" || args.command === "unlock") cur.lockState = args.command;
@@ -192,6 +221,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any> = {}): P
           cur.power = "on";
           cur.colorTemperature = Number(args.parameter);
         }
+        saveLocal(demoKey(args.deviceId), cur);
       }
       return {};
     }

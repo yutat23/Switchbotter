@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Status } from "../api";
 import {
   ambientLight,
@@ -31,7 +31,7 @@ import {
   type StatusEntry,
 } from "../devices";
 import { useI18n } from "../i18n";
-import { Pill, Slider, Toggle } from "./Controls";
+import { Pill, Slider, Toggle, useConfirmation } from "./Controls";
 import { Icon } from "./Icon";
 import { LightControls } from "./LightControls";
 import { ThermostatControls } from "./ThermostatControls";
@@ -129,6 +129,7 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
       controls = <CurtainControls device={device} s={s} disabled={disabled} onCommand={onCommand} />;
       break;
     case "lock":
+      if (entry?.lockMismatch) sub = <span role="alert">{sum.sub} · {t("st.lockMismatch")}</span>;
       controls = s.lockState === "locked" || s.lockState === "unlocked"
         ? <LockButton locked={on} disabled={disabled} onCommand={onCommand} />
         : <Pill icon="refresh" onClick={onRetry} disabled={disabled || entry?.loading}>{t("menu.refresh")}</Pill>;
@@ -219,7 +220,7 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
 
   return (
     <article
-      className={`tile cat-${device.category}${on ? " on" : ""}${failed || (sum.warn && !waiting && !cloudOff) ? " warn" : ""}${cloudOff ? " dim" : ""}`}
+      className={`tile cat-${device.category}${on ? " on" : ""}${failed || entry?.lockMismatch || (sum.warn && !waiting && !cloudOff) ? " warn" : ""}${cloudOff ? " dim" : ""}`}
       style={tileStyle}
     >
       <TileHeader
@@ -346,20 +347,7 @@ export function LockButton({
   onCommand: CommandFn;
 }) {
   const { t } = useI18n();
-  const [confirming, setConfirming] = useState(false);
-  useEffect(() => {
-    if (!confirming) return;
-    const cancel = () => setConfirming(false);
-    if (!locked || disabled) return cancel();
-    const timer = setTimeout(cancel, 3000);
-    window.addEventListener("blur", cancel);
-    document.addEventListener("visibilitychange", cancel);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("blur", cancel);
-      document.removeEventListener("visibilitychange", cancel);
-    };
-  }, [confirming, locked, disabled]);
+  const { armed: confirming, confirm, cancel } = useConfirmation(3000, locked && !disabled);
 
   if (!locked) {
     return (
@@ -373,14 +361,9 @@ export function LockButton({
       icon="unlock"
       tone={confirming ? "danger" : undefined}
       disabled={disabled}
-      onBlur={() => setConfirming(false)}
+      onBlur={cancel}
       onClick={() => {
-        if (confirming) {
-          setConfirming(false);
-          onCommand("unlock", "default", { lockState: "unlocked" });
-        } else {
-          setConfirming(true);
-        }
+        if (confirm()) onCommand("unlock", "default", { lockState: "unlocked" });
       }}
     >
       {confirming

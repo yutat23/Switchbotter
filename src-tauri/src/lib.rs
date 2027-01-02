@@ -1,6 +1,7 @@
 mod credentials;
 mod error;
 mod export;
+mod files;
 mod history;
 #[cfg(target_os = "macos")]
 mod macos_idle;
@@ -38,6 +39,7 @@ struct AppState {
     /// 認証情報のキャッシュ（毎回キーチェーンを読まないため）
     creds: Mutex<Option<Arc<Credentials>>>,
     operations: operations::Operations,
+    reads: operations::Reads,
     main_window: WindowState,
     panel_window: WindowState,
     /// 今の認証情報で API 呼び出しが一度でも成功したか（401 の原因の推定に使う）
@@ -178,9 +180,24 @@ impl AppState {
             .ok_or_else(|| AppError::with("history", "not ready"))
     }
 
+    /// 連携解除後に再起動して設定だけが残っていた場合も、新しい認証情報で旧機器を取得しない。
+    fn reset_recording_targets(&self) {
+        if let Some(h) = self.history.get() {
+            if let Err(e) = h.disconnect() {
+                eprintln!("履歴の自動取得を解除できませんでした: {e:?}");
+            }
+        }
+    }
+
     /// ステータスを取得し、温湿度の対象デバイスなら履歴に残す
     async fn status(&self, app: &AppHandle, device_id: &str) -> AppResult<Value> {
         switchbot::check_id(device_id)?;
+        self.reads
+            .get(device_id, || self.fetch_status(app, device_id))
+            .await
+    }
+
+    async fn fetch_status(&self, app: &AppHandle, device_id: &str) -> AppResult<Value> {
         let recording = self.history().and_then(|h| Ok((h, h.generation()?)));
         let status = self
             .call(Method::GET, &format!("/devices/{device_id}/status"), None)
@@ -195,7 +212,10 @@ impl AppState {
                 let _ = app.emit_to("main", "history-recorded", device_id);
             }
             Ok(false) => {}
-            Err(e) => eprintln!("履歴を記録できませんでした: {e:?}"),
+            Err(e) => {
+                eprintln!("履歴を記録できませんでした: {e:?}");
+                let _ = app.emit_to("main", "history-write-failed", device_id);
+            }
         }
         Ok(status)
     }
@@ -269,7 +289,7 @@ async fn save_credentials(
     state: State<'_, AppState>,
     token: String,
     secret: String,
-) -> AppResult<()> {
+) -> AppResult<Value> {
     let creds = Credentials {
         token: token.trim().to_string(),
         secret: secret.trim().to_string(),
@@ -278,7 +298,7 @@ async fn save_credentials(
         return Err(AppError::new("emptyCredentials"));
     }
     // 実際に API を呼んで有効か確認してから保存する
-    switchbot::request(&state.client, &creds, Method::GET, "/devices", None)
+    let devices = switchbot::request(&state.client, &creds, Method::GET, "/devices", None)
         .await
         .map_err(|e| {
             if e.code == "unauthorized" {
@@ -287,31 +307,33 @@ async fn save_credentials(
                 e
             }
         })?;
+    switchbot::check_devices(&devices)?;
     let mut active = state.creds.lock().map_err(lock_err)?;
     credentials::save(&creds)?;
+    state.reads.invalidate(None);
+    state.reset_recording_targets();
     *active = Some(Arc::new(creds));
     state.api_ok.store(true, Ordering::Relaxed);
-    Ok(())
+    Ok(devices)
 }
 
 #[tauri::command]
 fn clear_credentials(state: State<'_, AppState>) -> AppResult<()> {
     let mut active = state.creds.lock().map_err(lock_err)?;
     credentials::clear()?;
+    state.reads.invalidate(None);
     *active = None;
     state.api_ok.store(false, Ordering::Relaxed);
-    if let Some(h) = state.history.get() {
-        // 記録自体は残し、旧アカウントのデバイスを取得対象から外す。
-        if let Err(e) = h.configure(false, vec![]) {
-            eprintln!("履歴の自動取得を解除できませんでした: {e:?}");
-        }
-    }
+    state.reset_recording_targets();
     Ok(())
 }
 
 #[tauri::command]
 async fn get_devices(state: State<'_, AppState>) -> AppResult<Value> {
-    state.call(Method::GET, "/devices", None).await
+    state
+        .reads
+        .get("/devices", || state.call(Method::GET, "/devices", None))
+        .await
 }
 
 #[tauri::command]
@@ -348,7 +370,9 @@ async fn get_history(
 
 #[tauri::command]
 fn clear_history(state: State<'_, AppState>) -> AppResult<()> {
-    state.history()?.clear()
+    let result = state.history()?.clear();
+    state.reads.invalidate(None);
+    result
 }
 
 #[tauri::command]
@@ -366,27 +390,34 @@ async fn send_command(
         "parameter": parameter.unwrap_or_else(|| json!("default")),
         "commandType": command_type.unwrap_or_else(|| "command".into()),
     });
-    state
+    let result = state
         .call(
             Method::POST,
             &format!("/devices/{device_id}/commands"),
             Some(body),
         )
-        .await
+        .await;
+    state.reads.invalidate(Some(&device_id));
+    result
 }
 
 #[tauri::command]
 async fn get_scenes(state: State<'_, AppState>) -> AppResult<Value> {
-    state.call(Method::GET, "/scenes", None).await
+    state
+        .reads
+        .get("/scenes", || state.call(Method::GET, "/scenes", None))
+        .await
 }
 
 #[tauri::command]
 async fn execute_scene(state: State<'_, AppState>, scene_id: String) -> AppResult<Value> {
     switchbot::check_id(&scene_id)?;
     let _operation = state.operations.start(&format!("scene:{scene_id}"))?;
-    state
+    let result = state
         .call(Method::POST, &format!("/scenes/{scene_id}/execute"), None)
-        .await
+        .await;
+    state.reads.invalidate(None);
+    result
 }
 
 #[tauri::command]
@@ -755,6 +786,7 @@ pub fn run() {
                 .expect("HTTP クライアントの初期化に失敗しました"),
             creds: Mutex::new(None),
             operations: operations::Operations::default(),
+            reads: operations::Reads::default(),
             main_window: WindowState::default(),
             panel_window: WindowState::default(),
             api_ok: AtomicBool::new(false),

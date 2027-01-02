@@ -1,13 +1,14 @@
-import { useState } from "react";
-import { api, inTauri } from "../api";
+import { useEffect, useState } from "react";
+import { api, inTauri, type DeviceList } from "../api";
 import { useI18n } from "../i18n";
 import { useIdleRelease } from "../idle";
+import { clearDeviceCache } from "../prefs";
 import { Spinner } from "./Controls";
 import { Icon } from "./Icon";
 import { WindowControls } from "./WindowControls";
 
 /** 初回セットアップ：トークンとシークレットを登録する */
-export function Onboarding({ onDone }: { onDone: () => void }) {
+export function Onboarding({ onDone }: { onDone: (devices: DeviceList) => void }) {
   const { t, err } = useI18n();
   const [token, setToken] = useState("");
   const [secret, setSecret] = useState("");
@@ -16,6 +17,17 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState("");
   useIdleRelease(!!(token || secret || busy || error));
 
+  useEffect(() => {
+    if (!reveal) return;
+    const conceal = () => setReveal(false);
+    window.addEventListener("blur", conceal);
+    document.addEventListener("visibilitychange", conceal);
+    return () => {
+      window.removeEventListener("blur", conceal);
+      document.removeEventListener("visibilitychange", conceal);
+    };
+  }, [reveal]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || (inTauri && (!token.trim() || !secret.trim()))) return;
@@ -23,8 +35,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await api.saveCredentials(token.trim(), secret.trim());
-      onDone();
+      const devices = await api.saveCredentials(token.trim(), secret.trim());
+      clearDeviceCache();
+      onDone(devices);
     } catch (e) {
       setError(err(e));
     } finally {

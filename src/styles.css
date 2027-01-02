@@ -414,6 +414,18 @@ input {
 
 .refresh-warning svg, .refresh-warning button { flex: none; }
 .refresh-warning span { flex: 1; }
+.attention-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.attention-filters .pill { min-height: 30px; font-variant-numeric: tabular-nums; }
+.attention-filters .pill[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.attention-filters span { font-weight: 650; }
+.write-warning { flex-wrap: wrap; }
+.write-warning span { min-width: min(190px, 75%); }
+.group .write-warning { margin: 0 12px 10px; font-size: 12px; }
 .storage-warning { flex: none; margin: 8px 20px 4px; }
 .panel .storage-warning { margin-inline: 10px; font-size: 12px; }
 
@@ -1438,6 +1450,9 @@ html.vibrancy .onboarding {
 
 .chip-label {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   gap: 6px;
   align-items: center;
   font-size: 12px;
@@ -1464,6 +1479,8 @@ html.vibrancy .onboarding {
 .chip.warn .chip-value, .chip.warn svg {
   color: var(--alert);
 }
+.chip .battery.low { font-size: 11px; gap: 2px; }
+.chip .battery.low svg { color: inherit; }
 
 @media (max-width: 1000px) {
   .chips {
@@ -1625,6 +1642,10 @@ html.vibrancy .onboarding {
 }
 
 .toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
   padding: 10px 14px;
   border-radius: 10px;
   background: rgba(40, 40, 42, 0.92);
@@ -1644,6 +1665,17 @@ html.vibrancy .onboarding {
 .toast.info {
   border-left: 3px solid #34c759;
 }
+
+.toast button {
+  flex: none;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border: 0;
+  border-radius: 7px;
+  font-weight: 600;
+  padding: 6px 10px;
+}
+.toast button:hover { background: rgba(255, 255, 255, 0.28); }
 
 /* ---------- アップデートの通知 ---------- */
 
@@ -2134,8 +2166,8 @@ html.vibrancy .onboarding {
 }
 
 @media (max-height: 740px) {
-  .nav { gap: 2px; }
-  .nav-item { height: 31px; }
+  .nav { gap: 1px; }
+  .nav-item { height: 30px; }
   .nav-heading { margin-top: 8px; padding-top: 10px; }
 }
 

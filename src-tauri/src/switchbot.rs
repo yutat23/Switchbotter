@@ -37,6 +37,35 @@ fn parse_response(mut v: Value) -> AppResult<Value> {
     }
 }
 
+/// 連携を確定する前に、ホームで一覧として使える応答かを確認する。
+pub fn check_devices(body: &Value) -> AppResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    for (list, kind) in [
+        ("deviceList", "deviceType"),
+        ("infraredRemoteList", "remoteType"),
+    ] {
+        if list == "infraredRemoteList" && body[list].is_null() {
+            continue;
+        }
+        let items = body[list]
+            .as_array()
+            .ok_or_else(|| AppError::new("invalidResponse"))?;
+        for item in items {
+            let id = item["deviceId"].as_str().unwrap_or_default();
+            if id.trim().is_empty()
+                || !seen.insert(id)
+                || !item["deviceName"].is_string()
+                || !item[kind].is_string()
+                || !(item["enableCloudService"].is_null()
+                    || item["enableCloudService"].is_boolean())
+            {
+                return Err(AppError::new("invalidResponse"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// オフライン時の前回値や、別の機器の値を履歴へ記録しない。
 pub fn check_status(id: &str, status: &Value) -> AppResult<()> {
     if status.as_object().is_none_or(|obj| obj.is_empty())
@@ -109,6 +138,23 @@ pub async fn request(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn 連携前に空の一覧と欠損や重複のある応答を区別する() {
+        let meter = json!({"deviceId":"A", "deviceType":"Meter", "deviceName":"部屋"});
+        assert!(check_devices(&json!({"deviceList":[]})).is_ok());
+        assert!(check_devices(&json!({"deviceList":[meter], "infraredRemoteList":[]})).is_ok());
+        for invalid in [
+            Value::Null,
+            json!({}),
+            json!({"deviceList":[{}]}),
+            json!({"deviceList":[meter, meter]}),
+            json!({"deviceList":[], "infraredRemoteList":[meter]}),
+            json!({"deviceList":[meter], "infraredRemoteList":[{"deviceId":"A", "remoteType":"TV", "deviceName":"TV"}]}),
+        ] {
+            assert_eq!(check_devices(&invalid).unwrap_err().code, "invalidResponse");
+        }
+    }
 
     #[test]
     fn 機器とシーンのidはパスの一部だけを許可する() {

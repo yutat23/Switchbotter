@@ -39,6 +39,7 @@ export interface Scene {
 export interface Recording {
   background: boolean;
   count: number;
+  failed: string[];
 }
 
 /** デバイスのステータス（デバイス種別ごとに中身が異なる） */
@@ -113,8 +114,8 @@ export function parseStatus(id: string, value: unknown): Status {
 
 export const api = {
   hasCredentials: () => invoke<boolean>("has_credentials"),
-  saveCredentials: (token: string, secret: string) =>
-    invoke<void>("save_credentials", { token, secret }),
+  saveCredentials: async (token: string, secret: string) =>
+    required(parseDeviceList(await invoke("save_credentials", { token, secret }))),
   clearCredentials: () => invoke<void>("clear_credentials"),
   getDevices: async () => required(parseDeviceList(await invoke("get_devices"))),
   getStatus: async (deviceId: string) => parseStatus(deviceId, await invoke("get_device_status", { deviceId })),

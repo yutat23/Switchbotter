@@ -1,6 +1,10 @@
 //! 画面で確認した期間だけを、ユーザーが選択した CSV ファイルへ保存する。
 
+use std::path::Path;
+use tauri::Manager;
+
 use crate::error::{AppError, AppResult};
+use crate::files::replace;
 
 const HEADER: &str = "timestamp_utc,temperature_c,humidity_pct,co2_ppm,light_level,light_max";
 
@@ -55,22 +59,59 @@ pub async fn save_history_csv(window: tauri::WebviewWindow, csv: String) -> AppR
     else {
         return Ok(false);
     };
-    if !file
+    let path = file.path().to_owned();
+    let data = window
         .path()
+        .app_data_dir()
+        .map_err(|e| AppError::with("history", e))?;
+    tauri::async_runtime::spawn_blocking(move || save(&path, &data.join("history"), &csv))
+        .await
+        .map_err(|e| AppError::with("history", e))??;
+    Ok(true)
+}
+
+fn save(path: &Path, history: &Path, csv: &str) -> AppResult<()> {
+    if !path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
     {
         return Err(AppError::new("csvExtension"));
     }
-    file.write(csv.as_bytes())
-        .await
-        .map_err(|e| AppError::with("history", e))?;
-    Ok(true)
+    // 利用者が保存先に内部用のファイルを選んだ場合も、元の記録は残す。
+    if let (Some(parent), Ok(dir)) = (path.parent(), history.canonicalize()) {
+        if parent.canonicalize().is_ok_and(|p| p == dir) {
+            return Err(AppError::new("csvLocation"));
+        }
+    }
+    replace(path, csv).map_err(|e| AppError::with("history", e))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 内部の記録や拡張子が違うファイルを置き換えない() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = dir.path().join("history");
+        std::fs::create_dir(&history).unwrap();
+        let record = history.join("device.csv");
+        std::fs::write(&record, "original").unwrap();
+        assert_eq!(
+            save(&record, &history, "new").unwrap_err().code,
+            "csvLocation"
+        );
+        assert_eq!(std::fs::read_to_string(record).unwrap(), "original");
+        let text = dir.path().join("other.txt");
+        assert_eq!(
+            save(&text, &history, "new").unwrap_err().code,
+            "csvExtension"
+        );
+        assert!(!text.exists());
+        let csv = dir.path().join("other.CSV");
+        save(&csv, &history, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(csv).unwrap(), "new");
+    }
 
     #[test]
     fn 日時と数値と空欄だけをcsvに出力する() {

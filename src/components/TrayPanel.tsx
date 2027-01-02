@@ -462,9 +462,9 @@ function DeviceRow({ d, entry, busy, run, onRetry }: {
       icon={icon}
       cat={d.category}
       on={sum.on}
-      warn={sum.warn}
+      warn={sum.warn || entry.lockMismatch}
       name={d.deviceName}
-      sub={busy ? t("panel.sending") : d.kind === "meter" && action
+      sub={busy ? t("panel.sending") : entry.lockMismatch ? `${sum.sub} · ${t("st.lockMismatch")}` : d.kind === "meter" && action
         ? meterSummary(d, s, t, false) || d.deviceType
         : sum.sub || d.deviceType}
       style={rowStyle}

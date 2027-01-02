@@ -33,6 +33,15 @@ const zhTW: Dict = {
   "onb.connect": "連線",
   "onb.note": "憑證會儲存在這台電腦的憑證存放區（Windows 認證管理員 / macOS 鑰匙圈），且只會傳送至 SwitchBot 官方 API。",
 
+  "view.history": "環境歷史",
+  "compare.noDevices": "沒有支援歷史記錄的裝置。",
+  "compare.empty": "所選期間內沒有此項目的記錄。",
+  "compare.limit": "最多可選擇 {n} 台裝置進行比較。",
+  "compare.keys": "使用左右方向鍵瀏覽記錄，Home 跳至開頭，End 跳至結尾。",
+  "compare.series": "測量裝置",
+  "compare.last": "最新記錄",
+  "compare.offline": "無法取得裝置清單，僅顯示此電腦儲存的歷史記錄。",
+
   "view.rooms": "房間",
   "room.overview": "所有房間",
   "room.trend": "過去 24 小時趨勢",
@@ -66,6 +75,12 @@ const zhTW: Dict = {
   "home.unavailable": "取得失敗",
   "home.devicesFailed": "無法更新裝置清單。",
   "home.scenesFailed": "無法更新情境。",
+  "attention.all": "全部",
+  "attention.warning": "裝置警告",
+  "attention.battery": "電量 ≤ 20%",
+  "attention.count": "{n} 台待檢查",
+  "home.undo": "復原",
+
   "home.statusFailed": "無法取得部分裝置的狀態。",
   "home.retryFailed": "重試失敗的 {n} 台",
   "dev.position": "開啟程度",
@@ -131,6 +146,8 @@ const zhTW: Dict = {
   "st.jammed": "卡住",
   "st.unknown": "狀態不明",
   "st.latch": "鎖舌已鎖定",
+  "st.lockMismatch": "操作未生效",
+
   "st.confirming": "正在確認門鎖狀態…",
   "st.doorOpen": "門已開",
   "st.contactOpen": "開啟",
@@ -352,6 +369,10 @@ const zhTW: Dict = {
   "err.api171": "中樞離線",
   "err.api190": "裝置內部錯誤（參數無效或裝置無回應）",
   "err.history": "無法讀取或寫入歷史記錄（{detail}）",
+  "err.csvLocation": "請選擇應用程式歷史記錄資料夾以外的位置。",
+  "hist.writeFailed": "無法儲存 {names} 的記錄。請檢查可用空間和寫入權限。",
+  "hist.retryWrite": "重新取得並儲存",
+
   "err.csvExtension": "請使用 .csv 副檔名。",
   "err.storage": "無法在這台電腦上儲存設定。",
   "err.apiUnknown": "未知的錯誤",

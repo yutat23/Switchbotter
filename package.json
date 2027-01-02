@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "test": "node --test",
+    "test:ui": "npm run build && playwright test",
     "build": "tsc && vite build",
     "tauri": "tauri",
     "screenshots": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/screenshots.ps1",
@@ -19,7 +20,9 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tauri-apps/cli": "^2.1.0",
+    "@types/node": "^22.20.8",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.7.0",

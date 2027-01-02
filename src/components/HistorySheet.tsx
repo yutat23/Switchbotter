@@ -3,15 +3,11 @@ import { api } from "../api";
 import { fmtNum, type DeviceItem } from "../devices";
 import {
   bucketsOf,
-  DAY,
-  HISTORY_RANGES,
   historyCsv,
   historyPath,
   metricsForDevice,
   nearestIndex,
   statsOf,
-  xTicks,
-  yTicks,
   type HistoryRange,
   type Metric,
 } from "../history";
@@ -19,25 +15,27 @@ import { useHistory, type Loaded } from "../useHistory";
 import { useI18n } from "../i18n";
 import { Segmented, Spinner } from "./Controls";
 import { Icon } from "./Icon";
+import { HistoryAxes, historyScale, HistoryRangePicker, PLOT, WIDTH as W, HEIGHT as H } from "./HistoryPlot";
 import { Sheet } from "./Sheet";
 import "../history.css";
 
 interface Props {
   device: DeviceItem;
   initialMetric?: Metric["id"];
+  initialRange?: HistoryRange;
   /** ウィンドウを隠している間も記録しているか */
   background: boolean | undefined;
   onClose: () => void;
 }
 
 /** 環境の履歴（グラフと表） */
-export function HistorySheet({ device, initialMetric, background, onClose }: Props) {
+export function HistorySheet({ device, initialMetric, initialRange = 1, background, onClose }: Props) {
   const { t, err, lang } = useI18n();
   const [retry, setRetry] = useState(0);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ error?: string } | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useState<HistoryRange>(1);
+  const [range, setRange] = useState<HistoryRange>(initialRange);
   const [table, setTable] = useState(false);
   const [selected, setSelected] = useState<Metric["id"] | "all">(initialMetric ?? "all");
   const { data, error } = useHistory(device.deviceId, device.deviceType, range, retry);
@@ -94,12 +92,7 @@ export function HistorySheet({ device, initialMetric, background, onClose }: Pro
         </div>
       </div>
       <div className="history-bar">
-        <Segmented
-          label={t("hist.range")}
-          options={HISTORY_RANGES.map((v) => ({ value: v, label: v === 1 ? t("hist.hours24") : t("hist.days", { n: v }) }))}
-          value={range}
-          onChange={setRange}
-        />
+        <HistoryRangePicker range={range} onChange={setRange} />
         <div className="btn-row">
           {(available.length > 1 || selected !== "all") && (
             <select
@@ -129,12 +122,12 @@ export function HistorySheet({ device, initialMetric, background, onClose }: Pro
             <p>{err(error)}</p>
             <button className="pill" onClick={() => setRetry((n) => n + 1)}>{t("upd.retry")}</button>
           </div>
-        ) : !visible ? (
+        ) : !visible || !fresh ? (
           <p className="history-empty"><Spinner /></p>
         ) : !metrics.length ? (
           <p className="history-empty">{t("hist.empty")}</p>
         ) : (
-          <div className={fresh ? undefined : "history-stale"}>
+          <div>
             {table ? (
               <HistoryTable data={visible} metrics={metrics} />
             ) : (
@@ -196,11 +189,6 @@ function HistoryTable({ data, metrics }: { data: Loaded; metrics: Metric[] }) {
   );
 }
 
-// グラフの寸法（viewBox の座標）
-const W = 620;
-const H = 150;
-const PLOT = { left: 40, right: 610, top: 8, bottom: 126 };
-
 function Chart({ metric, data, hover, onHover }: {
   metric: Metric;
   data: Loaded;
@@ -211,24 +199,18 @@ function Chart({ metric, data, hover, onHover }: {
   const { t, lang } = useI18n();
   const { samples, now, range } = data;
   const { col, unit, digits } = metric;
-  const from = now - range * DAY;
 
   const gradient = useId().replace(/:/g, "");
   const plot = useMemo(() => {
     const stats = statsOf(samples, col)!;
-    const ys = metric.ticks ?? yTicks(stats, metric.minSpan);
-    const [lo, hi] = [ys[0], ys[ys.length - 1]];
-    const x = (at: number) => PLOT.left + ((at - from) / (now - from)) * (PLOT.right - PLOT.left);
-    const y = (v: number) => PLOT.bottom - ((v - lo) / (hi - lo)) * (PLOT.bottom - PLOT.top);
-    const path = historyPath(samples, col, x, y, PLOT.bottom);
+    const scale = historyScale(range, now, metric, stats);
+    const path = historyPath(samples, col, scale.x, scale.y, PLOT.bottom);
     const lastIndex = nearestIndex(samples, col, now)!;
-    return { stats, ys, xs: xTicks(from, now, range), x, y, path, latest: samples[lastIndex] };
-  }, [samples, now, from, range, col, metric.minSpan, metric.ticks]);
+    return { stats, scale, path, latest: samples[lastIndex] };
+  }, [samples, now, range, col, metric]);
 
-  const { stats, ys, xs, x, y } = plot;
+  const { stats, scale: { x, y, from } } = plot;
   const value = (v: number) => `${fmtNum(v, digits)}${unit}`;
-  const tickFmt = useMemo(() => new Intl.DateTimeFormat(lang,
-    range === 1 ? { hour: "2-digit", minute: "2-digit" } : { month: "numeric", day: "numeric" }), [lang, range]);
   const tipFmt = useMemo(() => new Intl.DateTimeFormat(lang,
     { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }), [lang]);
   const summary = `${t("hist.min")} ${value(stats.min)} · ${t("hist.avg")} ${value(stats.avg)} · ${t("hist.max")} ${value(stats.max)}`;
@@ -237,9 +219,7 @@ function Chart({ metric, data, hover, onHover }: {
   const v = point?.[col] ?? null;
 
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    const px = ((e.clientX - box.left) / box.width) * W;
-    onHover(nearestIndex(samples, col, from + ((px - PLOT.left) / (PLOT.right - PLOT.left)) * (now - from)));
+    onHover(nearestIndex(samples, col, plot.scale.timeAt(e)));
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Home" || e.key === "End") {
@@ -281,17 +261,7 @@ function Chart({ metric, data, hover, onHover }: {
               <stop offset="100%" stopColor="var(--series)" stopOpacity={0.025} />
             </linearGradient>
           </defs>
-          {ys.map((n) => (
-            <g key={n}>
-              <line className="grid-line" x1={PLOT.left} x2={PLOT.right} y1={y(n)} y2={y(n)} />
-              <text x={PLOT.left - 6} y={y(n) + 3.5} textAnchor="end">{fmtNum(n)}</text>
-            </g>
-          ))}
-          {xs.map((at) => (
-            <text key={at} x={Math.min(Math.max(x(at), PLOT.left + 12), PLOT.right - 14)} y={H - 6} textAnchor="middle">
-              {tickFmt.format(at * 1000)}
-            </text>
-          ))}
+          <HistoryAxes scale={plot.scale} />
           <path fill={`url(#${gradient})`} d={plot.path.fill} />
           <path className="series" d={plot.path.line} />
           <circle cx={x(plot.latest[0])} cy={y(plot.latest[col]!)} r={3.5} />

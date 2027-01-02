@@ -1,10 +1,13 @@
 //! 環境の履歴。デバイスごとに CSV（時刻,温度,湿度,CO2[,明るさ]）へ追記する。
 //! WebView は非表示中に止められることがあるため、記録は Rust 側で行う。
 
+mod storage;
+
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::Write,
+    io::Read,
+    ops::RangeInclusive,
     path::{Path, PathBuf},
     sync::{Condvar, Mutex, MutexGuard},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -14,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
+use crate::files::replace;
 use crate::switchbot::valid_id;
 
 /// バックグラウンドで取得する間隔（秒）
@@ -22,6 +26,9 @@ const INTERVAL: i64 = 10 * 60;
 const MIN_GAP: i64 = 9 * 60;
 /// 保存期間（秒）
 const RETENTION: i64 = 90 * 24 * 60 * 60;
+const TEMPERATURE: RangeInclusive<f64> = -273.15..=1000.0;
+const HUMIDITY: RangeInclusive<f64> = 0.0..=100.0;
+const CO2: RangeInclusive<f64> = 0.0..=9999.0;
 
 /// 1件の記録。フロントエンドには常に [時刻, 温度, 湿度, CO2, 明るさ] で渡す
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -32,9 +39,9 @@ impl Sample {
     fn from_status(at: i64, s: &Value) -> Option<Self> {
         let t = s["temperature"]
             .as_f64()
-            .filter(|v| (-273.15..=1000.0).contains(v));
-        let h = s["humidity"].as_f64().filter(|v| (0.0..=100.0).contains(v));
-        let c = s["CO2"].as_f64().filter(|v| (0.0..=9999.0).contains(v));
+            .filter(|v| TEMPERATURE.contains(v));
+        let h = s["humidity"].as_f64().filter(|v| HUMIDITY.contains(v));
+        let c = s["CO2"].as_f64().filter(|v| CO2.contains(v));
         // 照明の調光率や人感・開閉センサーの brightness は対象外。
         let (field, max) = match s["deviceType"].as_str() {
             Some("Home Climate Panel") => ("brightness", 100),
@@ -120,7 +127,13 @@ struct Config {
 
 impl Config {
     fn load(dir: &Path) -> AppResult<Self> {
-        let text = match fs::read_to_string(dir.join("config.json")) {
+        let path = dir.join("config.json");
+        if path.is_symlink() {
+            return Err(io_err(std::io::Error::from(
+                std::io::ErrorKind::InvalidInput,
+            )));
+        }
+        let text = match fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(e) => return Err(io_err(e)),
@@ -130,12 +143,18 @@ impl Config {
         config.devices = normalize_devices(config.devices);
         Ok(config)
     }
+
+    fn save(&self, dir: &Path) -> AppResult<()> {
+        let text = serde_json::to_string(self).map_err(io_err)?;
+        replace(&dir.join("config.json"), &text).map_err(io_err)
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Recording {
     background: bool,
     count: usize,
+    failed: Vec<String>,
 }
 
 // 拡張子を付けても Windows のデバイス名として解釈される名前は使わない。
@@ -161,15 +180,24 @@ fn normalize_devices(devices: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum PendingConfig {
+    /// 読めなかった設定を初期値で上書きしない。
+    Load,
+    /// 連携解除後は古い設定を読み戻さず、解除の保存を再試行する。
+    Reset,
+}
+
 #[derive(Default)]
 struct Inner {
     config: Config,
-    /// 読めなかった設定を初期値で上書きしない。復旧するまで取得対象は空に保つ。
-    config_pending: bool,
+    config_pending: Option<PendingConfig>,
     /// 記録の削除より前に始まったステータス取得を区別する。
     generation: u64,
     /// 最後に記録した時刻
     last: HashMap<String, i64>,
+    /// 直近の追記に失敗した機器。状態の取得と記録の保存は別々に扱う。
+    failed: HashSet<String>,
     /// 最後にバックグラウンド取得を試みた時刻（失敗時に毎分やり直さないため）
     tried: HashMap<String, i64>,
 }
@@ -195,13 +223,6 @@ fn elapsed(last: Option<&i64>, now: i64, gap: i64) -> bool {
     last.is_none_or(|&t| t > now || now.saturating_sub(t) >= gap)
 }
 
-/// 別名のファイルに書いてから置き換える（途中で終了しても元のファイルを壊さない）
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, text)?;
-    fs::rename(tmp, path)
-}
-
 impl History {
     pub fn open(dir: PathBuf, now: i64) -> AppResult<Self> {
         fs::create_dir_all(&dir).map_err(io_err)?;
@@ -210,7 +231,7 @@ impl History {
             dir,
             changed: Condvar::new(),
             inner: Mutex::new(Inner {
-                config_pending: config.is_err(),
+                config_pending: config.is_err().then_some(PendingConfig::Load),
                 config: config.unwrap_or_default(),
                 ..Default::default()
             }),
@@ -226,10 +247,12 @@ impl History {
     }
 
     fn restore_config(&self, inner: &mut Inner) -> AppResult<()> {
-        if inner.config_pending {
-            inner.config = Config::load(&self.dir)?;
-            inner.config_pending = false;
+        match inner.config_pending {
+            Some(PendingConfig::Load) => inner.config = Config::load(&self.dir)?,
+            Some(PendingConfig::Reset) => inner.config.save(&self.dir)?,
+            None => return Ok(()),
         }
+        inner.config_pending = None;
         Ok(())
     }
 
@@ -241,8 +264,21 @@ impl History {
         Ok(self.dir.join(format!("{id}.csv")))
     }
 
-    pub fn configure(&self, background: bool, devices: Vec<String>) -> AppResult<()> {
+    #[cfg(test)]
+    fn configure(&self, background: bool, devices: Vec<String>) -> AppResult<()> {
         self.update(Some(background), Some(devices)).map(|_| ())
+    }
+
+    /// 連携解除後は、設定の保存に失敗しても古い対象の自動取得や遅れて届く記録を止める。
+    pub fn disconnect(&self) -> AppResult<()> {
+        let mut inner = self.lock()?;
+        let changed = inner.config_pending.is_some() || inner.config != Config::default();
+        inner.generation = inner.generation.wrapping_add(1);
+        inner.config = Config::default();
+        inner.config_pending = changed.then_some(PendingConfig::Reset);
+        inner.failed.clear();
+        inner.tried.clear();
+        self.restore_config(&mut inner)
     }
 
     /// 一覧の同期と記録スイッチを分ける。通信障害で一覧がないときも前回の対象は保つ。
@@ -252,7 +288,7 @@ impl History {
         devices: Option<Vec<String>>,
     ) -> AppResult<Recording> {
         let mut inner = self.lock()?;
-        // 連携解除のように両方を明示する場合だけ、元の値を読み込まずに更新できる。
+        // 両方を明示する場合だけ、元の値を読み込まずに更新できる。
         if background.is_none() || devices.is_none() {
             self.restore_config(&mut inner)?;
         }
@@ -262,11 +298,11 @@ impl History {
                 .map(normalize_devices)
                 .unwrap_or_else(|| inner.config.devices.clone()),
         };
-        if inner.config_pending || inner.config != config {
-            let text = serde_json::to_string(&config).map_err(io_err)?;
-            replace(&self.dir.join("config.json"), &text).map_err(io_err)?;
+        if inner.config_pending.is_some() || inner.config != config {
+            config.save(&self.dir)?;
+            inner.failed.retain(|id| config.devices.contains(id));
             inner.config = config;
-            inner.config_pending = false;
+            inner.config_pending = None;
             if inner.config.background && !inner.config.devices.is_empty() {
                 self.changed.notify_one();
             }
@@ -274,6 +310,13 @@ impl History {
         Ok(Recording {
             background: inner.config.background,
             count: inner.config.devices.len(),
+            failed: inner
+                .config
+                .devices
+                .iter()
+                .filter(|id| inner.failed.contains(*id))
+                .cloned()
+                .collect(),
         })
     }
 
@@ -284,7 +327,7 @@ impl History {
         let (inner, result) = self
             .changed
             .wait_timeout_while(self.lock()?, timeout, |inner| {
-                !inner.config_pending
+                inner.config_pending.is_none()
                     && (!inner.config.background || inner.config.devices.is_empty())
             })
             .map_err(|_| AppError::with("internal", "lock poisoned"))?;
@@ -321,12 +364,11 @@ impl History {
         let Some(sample) = Sample::from_status(now, status) else {
             return Ok(false);
         };
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.path(id)?)
-            .map_err(io_err)?;
-        file.write_all(sample.line().as_bytes()).map_err(io_err)?;
+        if let Err(error) = storage::append(&self.path(id)?, &sample) {
+            inner.failed.insert(id.to_owned());
+            return Err(io_err(error));
+        }
+        inner.failed.remove(id);
         inner.last.insert(id.to_string(), now);
         Ok(true)
     }
@@ -360,11 +402,7 @@ impl History {
         let path = self.path(id)?;
         let bytes = {
             let _guard = self.lock()?;
-            match fs::read(path) {
-                Ok(bytes) => bytes,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
-                Err(e) => return Err(io_err(e)),
-            }
+            storage::read(&path).map_err(io_err)?
         };
         let mut samples: Vec<_> = String::from_utf8_lossy(&bytes)
             .lines()
@@ -375,29 +413,21 @@ impl History {
     }
 
     fn files(&self) -> AppResult<Vec<PathBuf>> {
-        Ok(fs::read_dir(&self.dir)
-            .map_err(io_err)?
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_ok_and(|ty| ty.is_file()))
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "csv"))
-            .filter(|p| {
-                p.file_stem()
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&self.dir).map_err(io_err)? {
+            let entry = entry.map_err(io_err)?;
+            let path = entry.path();
+            if path.extension().is_some_and(|x| x == "csv")
+                && path
+                    .file_stem()
                     .and_then(|s| s.to_str())
                     .is_some_and(valid_record_id)
-            })
-            .collect())
-    }
-
-    /// 内部の記録と同じフォルダーに保存されたエクスポートや無関係の CSV は変更しない。
-    fn stored_readings(path: &Path) -> std::io::Result<Option<String>> {
-        let data = fs::read(path)?;
-        let text = String::from_utf8(data)
-            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
-        Ok(text
-            .lines()
-            .any(|line| Sample::parse(line).is_some())
-            .then_some(text))
+                && entry.file_type().map_err(io_err)?.is_file()
+            {
+                paths.push(path);
+            }
+        }
+        Ok(paths)
     }
 
     /// 保存期間を過ぎた記録と壊れた行を消す
@@ -405,9 +435,15 @@ impl History {
         let mut inner = self.lock()?;
         for path in self.files()? {
             // 読めないファイルがあっても、他のデバイスの記録は続ける
-            let Ok(Some(text)) = Self::stored_readings(&path) else {
+            let Ok(Some(mut file)) = storage::recording(&path) else {
                 continue;
             };
+            let mut bytes = Vec::new();
+            if file.read_to_end(&mut bytes).is_err() {
+                continue;
+            }
+            drop(file);
+            let text = String::from_utf8_lossy(&bytes);
             // 通常の起動時は確認と最終時刻の復元だけを行う。90日分の Sample や
             // 書き直し用の文字列を確保するのは整理が必要なファイルに限る。
             let since = now - RETENTION;
@@ -452,13 +488,23 @@ impl History {
     pub fn clear(&self) -> AppResult<()> {
         let mut inner = self.lock()?;
         inner.generation = inner.generation.wrapping_add(1);
+        let mut targets = Vec::new();
         for path in self.files()? {
-            if Self::stored_readings(&path).map_err(io_err)?.is_some() {
-                fs::remove_file(path).map_err(io_err)?;
+            if storage::recording(&path).map_err(io_err)?.is_some() {
+                targets.push(path);
+            }
+        }
+        for path in targets {
+            fs::remove_file(&path).map_err(io_err)?;
+            if let Some(id) = path.file_stem().and_then(|s| s.to_str()) {
+                inner.last.remove(id);
+                inner.tried.remove(id);
+                inner.failed.remove(id);
             }
         }
         inner.last.clear();
         inner.tried.clear();
+        inner.failed.clear();
         Ok(())
     }
 }
@@ -521,6 +567,28 @@ mod tests {
     }
 
     #[test]
+    fn 設定が書けないときも連携解除で自動取得と前回の応答を無効にする() {
+        let tmp = Tmp::new();
+        let h = tmp.open(T0);
+        h.configure(true, vec!["A".into()]).unwrap();
+        let old = h.generation().unwrap();
+        let path = tmp.0.join("config.json");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(h.disconnect().is_err());
+        assert!(!h.still_due("A", T0));
+        assert!(h.take_due(T0 + INTERVAL).is_empty());
+        fs::remove_dir(&path).unwrap();
+        // 復旧後に前回の設定ファイルが読めるようになっても、旧アカウントの取得を再開しない。
+        fs::write(&path, r#"{"background":true,"devices":["A"]}"#).unwrap();
+        assert!(h.take_due(T0 + INTERVAL * 2).is_empty());
+        assert!(tmp.open(T0).take_due(T0 + INTERVAL * 3).is_empty());
+        assert!(!h.update(None, Some(vec!["A".into()])).unwrap().background);
+        assert!(!h.record("A", &json!({"temperature":22}), T0, old).unwrap());
+        assert!(h.read("A", 0).unwrap().is_empty());
+    }
+
+    #[test]
     fn 一覧の通信失敗やスイッチの変更で記録対象を消さない() {
         let tmp = Tmp::new();
         let h = tmp.open(T0);
@@ -529,7 +597,8 @@ mod tests {
             h.update(Some(true), None).unwrap(),
             Recording {
                 background: true,
-                count: 2
+                count: 2,
+                failed: vec![],
             }
         );
         let h = tmp.open(T0);
@@ -537,7 +606,8 @@ mod tests {
             h.update(None, None).unwrap(),
             Recording {
                 background: true,
-                count: 2
+                count: 2,
+                failed: vec![],
             }
         );
         assert_eq!(h.take_due(T0), ["A", "B"]);
@@ -596,7 +666,8 @@ mod tests {
             tmp.open(T0).update(None, None).unwrap(),
             Recording {
                 background: false,
-                count: 0
+                count: 0,
+                failed: vec![],
             }
         );
     }
@@ -814,6 +885,103 @@ mod tests {
         )
         .unwrap();
         assert_eq!(h.read("A", T0).unwrap()[0].1, Some(21.0));
+    }
+
+    #[test]
+    fn 別用途の数値csvを整理削除追記せず記録失敗と復旧を伝える() {
+        let tmp = Tmp::new();
+        let h = tmp.open(T0);
+        h.configure(true, vec!["A".into(), "B".into()]).unwrap();
+        let a = tmp.0.join("A.csv");
+        let b = tmp.0.join("B.csv");
+        let c = tmp.0.join("C.csv");
+        let table = format!("time,price,tax,total\n{T0},20,1,21\n");
+        let list = "1,20,1,21\n2,40,2,42\n";
+        fs::write(&a, &table).unwrap();
+        fs::write(&b, list).unwrap();
+        fs::write(&c, "1700000000,12,15000,6\n").unwrap();
+        h.prune(T0).unwrap();
+        h.clear().unwrap();
+        let generation = h.generation().unwrap();
+        for id in ["A", "B"] {
+            assert!(h
+                .record(id, &json!({"temperature":20}), T0, generation)
+                .is_err());
+        }
+        assert_eq!(fs::read_to_string(&a).unwrap(), table);
+        assert_eq!(fs::read_to_string(&b).unwrap(), list);
+        assert_eq!(fs::read_to_string(&c).unwrap(), "1700000000,12,15000,6\n");
+        assert!(h.read("A", 0).is_err());
+        assert_eq!(h.update(None, None).unwrap().failed, ["A", "B"]);
+        fs::remove_file(&a).unwrap();
+        assert!(h
+            .record("A", &json!({"temperature":23}), T0, generation)
+            .unwrap());
+        assert_eq!(h.update(None, None).unwrap().failed, ["B"]);
+        assert!(h
+            .update(None, Some(vec!["A".into()]))
+            .unwrap()
+            .failed
+            .is_empty());
+        assert_eq!(h.read("A", 0).unwrap()[0].1, Some(23.0));
+    }
+
+    #[test]
+    fn 書き込みが途切れた後の測定値を別行に追記する() {
+        let tmp = Tmp::new();
+        let h = tmp.open(T0);
+        h.configure(true, vec!["A".into()]).unwrap();
+        let path = tmp.0.join("A.csv");
+        fs::write(&path, format!("{T0},17,,\n1234,")).unwrap();
+        h.record(
+            "A",
+            &json!({"humidity":44}),
+            T0 + 600,
+            h.generation().unwrap(),
+        )
+        .unwrap();
+        let values = h.read("A", 0).unwrap();
+        assert_eq!(values.len(), 2);
+        assert_eq!(values[1].2, Some(44.0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 設定ファイルがリンクなら参照先の機器を取得せず設定も書き換えない() {
+        let tmp = Tmp::new();
+        tmp.open(T0);
+        let other = tempfile::tempdir().unwrap();
+        let path = other.path().join("other.json");
+        let data = r#"{"background":true,"devices":["A"]}"#;
+        fs::write(&path, data).unwrap();
+        std::os::unix::fs::symlink(&path, tmp.0.join("config.json")).unwrap();
+        let h = tmp.open(T0);
+        assert!(h.take_due(T0).is_empty());
+        assert!(h.update(None, None).is_err());
+        assert!(h.disconnect().is_err());
+        assert_eq!(fs::read_to_string(path).unwrap(), data);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 履歴フォルダーの外へのリンクは読み書きも削除もしない() {
+        let tmp = Tmp::new();
+        let h = tmp.open(T0);
+        h.configure(true, vec!["A".into()]).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let path = other.path().join("other.csv");
+        let data = format!("{T0},20,,\n");
+        fs::write(&path, &data).unwrap();
+        let link = tmp.0.join("A.csv");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(h.read("A", 0).is_err());
+        assert!(h
+            .record("A", &json!({"temperature":23}), T0, h.generation().unwrap())
+            .is_err());
+        h.prune(T0 + RETENTION + 1).unwrap();
+        h.clear().unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(path).unwrap(), data);
     }
 
     #[test]

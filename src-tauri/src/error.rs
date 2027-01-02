@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct AppError {
     /// エラーの種類（auth / authOrLimit / unauthorized / rateLimit / network / api など）
     pub code: &'static str,

@@ -1,5 +1,5 @@
 import type { Status } from "../api";
-import { fmtNum, hasStatus, plugWatts, summarize, viewKey, type Category, type DeviceItem, type StatusEntry, type Summary } from "../devices";
+import { fmtNum, hasStatus, isLowBattery, plugWatts, summarize, viewKey, type Category, type DeviceItem, type StatusEntry, type Summary } from "../devices";
 import { useI18n, type TFn } from "../i18n";
 import { Icon, type IconName } from "./Icon";
 
@@ -79,10 +79,16 @@ export function SummaryChips({
       const entry = statuses[d.deviceId];
       if (entry?.data && !entry.confirming && entry.error == null) readings.push({ d, s: entry.data, summary: summarize(d, entry.data, t) });
     }
-    const warn = failed || readings.some(({ summary }) => summary.warn);
+    const low = readings.filter(({ s }) => isLowBattery(s));
+    const battery = low.length ? Math.min(...low.map(({ s }) => s.battery)) : null;
+    const mismatch = targets.some((d) => statuses[d.deviceId]?.lockMismatch);
+    const warn = failed || mismatch || readings.some(({ summary }) => summary.warn);
     const label = t(cat === "switch" ? "chip.switch" : viewKey(cat));
-    const value = failed ? t("home.unavailable") : readings.length < targets.length ? "…" : valueFor(cat, readings, t);
-    return [{ cat, icon, label, value, warn }];
+    const value = failed ? t("home.unavailable") : readings.length < targets.length ? "…"
+      : mismatch ? t("st.lockMismatch")
+      : cat === "sensor" && !warn && low.length ? t("attention.count", { n: low.length })
+      : valueFor(cat, readings, t);
+    return [{ cat, icon, label, value, warn, battery }];
   });
 
   if (!chips.length) return null;
@@ -95,7 +101,14 @@ export function SummaryChips({
           title={`${c.label} · ${c.value}`}
           onClick={() => onSelect(c.cat)}
         >
-          <span className="chip-label"><Icon name={c.icon} size={16} />{c.label}</span>
+          <span className="chip-label">
+            <Icon name={c.icon} size={16} />{c.label}
+            {c.battery != null && (
+              <span className="battery low" title={t("dev.battery")}>
+                <Icon name="battery" size={13} />{c.battery}%
+              </span>
+            )}
+          </span>
           <span className="chip-value">{c.value}</span>
         </button>
       ))}

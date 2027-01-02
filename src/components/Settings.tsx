@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, isMac } from "../api";
 import { LANGS, useI18n, type LangSetting, type MessageKey } from "../i18n";
 import { INTERVALS } from "../prefs";
@@ -6,7 +6,7 @@ import { releaseEnabled, setReleaseEnabled, supportsIdleRelease } from "../idle"
 import { setTheme, useTheme, type Theme } from "../theme";
 import { APP_VERSION, checkForUpdate, installUpdate, setAutoCheck, useUpdater } from "../updater";
 import { setWcStyle, useWcStyle, WC_STYLES } from "../windowControls";
-import { moveRadio, Segmented, Spinner, StorageWarning, Toggle } from "./Controls";
+import { focusConfirmation, moveRadio, Segmented, Spinner, StorageWarning, Toggle, useConfirmation } from "./Controls";
 import { Icon, type IconName } from "./Icon";
 import { Sheet } from "./Sheet";
 import { ControlsView } from "./WindowControls";
@@ -17,9 +17,9 @@ interface Props {
   historyDeviceCount: number;
   historyBackground: boolean | undefined;
   historyBusy: boolean;
-  historyError: unknown;
+  historySaveError: unknown;
+  recordingWarning: ReactNode;
   onHistoryBackgroundChange: (v: boolean) => void;
-  onRetryHistory: () => void;
   onClearHistory: () => Promise<void>;
   hiddenItems: { id: string; name: string }[];
   onIntervalChange: (min: number) => void;
@@ -36,9 +36,9 @@ export function Settings({
   historyDeviceCount,
   historyBackground,
   historyBusy,
-  historyError,
+  historySaveError,
+  recordingWarning,
   onHistoryBackgroundChange,
-  onRetryHistory,
   onClearHistory,
   hiddenItems,
   onIntervalChange,
@@ -195,7 +195,7 @@ export function Settings({
         </section>
 
         <section className="group">
-          <div className="group-row" aria-busy={historyBusy || (historyBackground == null && historyError == null)}>
+          <div className="group-row" aria-busy={historyBusy || (historyBackground == null && !recordingWarning)}>
             <div>
               <div className="row-title">{t("set.history")}</div>
               {historyBackground != null && (
@@ -206,11 +206,10 @@ export function Settings({
             </div>
             {historyBackground != null ? (
               <Toggle checked={historyBackground} disabled={historyBusy} onChange={onHistoryBackgroundChange} label={t("set.history")} />
-            ) : historyError != null ? (
-              <button type="button" className="pill" onClick={onRetryHistory}>{t("upd.retry")}</button>
-            ) : <Spinner />}
+            ) : !recordingWarning && <Spinner />}
           </div>
-          {historyError != null && <div className="group-row warn" role="alert">{err(historyError)}</div>}
+          {historySaveError != null && <div className="group-row warn" role="alert">{err(historySaveError)}</div>}
+          {recordingWarning}
           <div className="group-row">
             <div>
               <div className="row-title">{t("set.historyData")}</div>
@@ -342,20 +341,20 @@ function SettingsAction({ icon, label, confirm, success, run }: {
   run: () => void | boolean | Promise<void>;
 }) {
   const { t, err } = useI18n();
-  const [armed, setArmed] = useState(false);
+  const confirmation = useConfirmation(5000);
+  const { armed } = confirmation;
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<"done" | { error: unknown } | null>(null);
   useEffect(() => {
-    if (!armed && result !== "done") return;
-    const timer = setTimeout(() => { setArmed(false); setResult(null); }, 5000);
+    if (result !== "done") return;
+    const timer = setTimeout(() => setResult(null), 5000);
     return () => clearTimeout(timer);
-  }, [armed, result]);
+  }, [result]);
 
   const activate = async () => {
     if (busy) return;
     setResult(null);
-    if (confirm && !armed) return setArmed(true);
-    setArmed(false);
+    if (confirm && !confirmation.confirm()) return;
     setBusy(true);
     try {
       const saved = await run();
@@ -369,9 +368,9 @@ function SettingsAction({ icon, label, confirm, success, run }: {
   return (
     <div className="settings-action">
       <button className={`pill${armed ? " danger" : ""}`} disabled={busy} onClick={activate}
-        onPointerDown={(e) => e.currentTarget.focus({ preventScroll: true })}
+        onMouseDown={confirm ? focusConfirmation : undefined}
         onKeyDown={(e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
-        onBlur={() => setArmed(false)}>
+        onBlur={confirmation.cancel}>
         {busy ? <Spinner /> : icon && <Icon name={icon} size={14} />}
         {t(armed && confirm ? confirm : label)}
       </button>

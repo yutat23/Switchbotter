@@ -1,7 +1,43 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { retrySettings, useUnsavedSettings } from "../storage";
 import { Icon, type IconName } from "./Icon";
+
+/** WebKit の mousedown はクリック直前にボタンを blur するため、確認中は自前でフォーカスする。 */
+export function focusConfirmation(e: MouseEvent<HTMLButtonElement>) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.currentTarget.focus({ preventScroll: true });
+}
+
+/** タイマーがスリープ中に止まっても、押した時点で確認期限を再判定する。 */
+export function useConfirmation(duration: number, enabled = true) {
+  const [started, setStarted] = useState<number | null>(null);
+  const cancel = () => setStarted(null);
+  useEffect(() => {
+    if (started == null) return;
+    if (!enabled) return cancel();
+    const timer = setTimeout(cancel, duration);
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") cancel(); };
+    window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("visibilitychange", cancel);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("visibilitychange", cancel);
+    };
+  }, [duration, enabled, started]);
+  const confirm = () => {
+    if (!enabled || document.hidden) return false;
+    const now = Date.now();
+    const accepted = started != null && now >= started && now - started < duration;
+    setStarted(accepted ? null : now);
+    return accepted;
+  };
+  return { armed: enabled && started != null, cancel, confirm };
+}
 
 /** iOS / macOS 風のトグルスイッチ */
 export function Toggle({
@@ -126,7 +162,7 @@ export function Pill({
       className={`pill${tone ? ` ${tone}` : ""}${children ? "" : " icon-only"}`}
       onClick={onClick}
       onBlur={onBlur}
-      onPointerDown={onBlur ? (e) => e.currentTarget.focus({ preventScroll: true }) : undefined}
+      onMouseDown={onBlur ? focusConfirmation : undefined}
       onKeyDown={(e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
       disabled={disabled}
       title={title}

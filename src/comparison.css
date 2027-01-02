@@ -1,0 +1,152 @@
+/* 履歴の比較。凡例と表の選択色に加え、線種でも区別する。 */
+.trace-0 { --series: #2466d8; }
+.trace-1 { --series: #d26316; }
+.trace-2 { --series: #088468; }
+.trace-3 { --series: #9251c7; }
+[data-theme="dark"] .trace-0 { --series: #74abff; }
+[data-theme="dark"] .trace-1 { --series: #ffa466; }
+[data-theme="dark"] .trace-2 { --series: #51d8b3; }
+[data-theme="dark"] .trace-3 { --series: #cf95fc; }
+
+.comparison {
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison-bar,
+.comparison-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.comparison-bar { justify-content: space-between; }
+.comparison-bar .segmented { max-width: 100%; flex-wrap: wrap; }
+.comparison-bar .segmented button { height: 26px; }
+.comparison-heading { margin: 18px 0 8px; min-height: 26px; }
+.comparison-heading h3 { margin: 0; font-size: 15px; }
+.comparison-heading button { margin-left: auto; }
+
+.comparison-card {
+  background: var(--tile-bg);
+  border: 1px solid var(--tile-border);
+  border-radius: 14px;
+  box-shadow: var(--tile-shadow);
+  overflow: hidden;
+}
+
+.comparison-chart { padding: 16px 18px 12px; }
+.comparison-chart .history-plot { max-width: 1100px; margin: 0 auto; }
+.comparison-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+  min-height: 170px;
+  color: var(--text-2);
+}
+
+.compare-legend {
+  display: flex;
+  margin: 0 0 12px;
+}
+
+.compare-legend > div {
+  min-width: 0;
+  padding: 0 16px;
+  flex: 1;
+}
+
+.compare-legend > div:first-child { padding-left: 0; }
+.compare-legend > div:last-child { padding-right: 0; }
+.compare-legend > div + div { border-left: 1px solid var(--separator); }
+
+.compare-legend > div > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.compare-legend svg { flex: none; }
+.compare-legend strong { display: block; font-size: 21px; margin: 3px 0 1px; }
+.compare-legend span span, .compare-source strong, .comparison small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.comparison small {
+  font-size: 11px;
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: right;
+  font-size: 12.5px;
+}
+.comparison-table :is(th, td) { padding: 7px 10px; }
+.comparison-table th:first-child { width: 35%; text-align: left; padding-left: 16px; }
+.comparison-table :is(th, td):nth-child(2) { width: 20%; }
+.comparison-table :is(th, td):last-child { width: 54px; }
+.comparison-table thead th {
+  font-weight: 500;
+  color: var(--text-2);
+  background: var(--control-bg);
+  overflow-wrap: anywhere;
+}
+.comparison-table tbody tr { border-top: 1px solid var(--separator); }
+.comparison-table tbody tr:hover { background: var(--control-bg); }
+.comparison-table td strong { font-size: 14px; }
+.comparison-table td button { margin-left: auto; color: var(--accent); }
+
+.compare-source {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  align-items: center;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+}
+.compare-source strong { font-weight: 600; }
+.compare-source > span { min-width: 0; }
+.compare-source:disabled { opacity: 1; color: var(--text); }
+.compare-source:enabled:hover strong { color: var(--accent); }
+.compare-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1px solid var(--text-3);
+}
+.compare-source:disabled .compare-check { border-color: var(--separator); }
+.compare-source[aria-checked="true"] .compare-check {
+  color: var(--tile-bg);
+  background: var(--series);
+  border-color: var(--series);
+}
+
+@media (max-width: 959px) {
+  .comparison-chart { padding: 12px; }
+  .compare-legend > div { padding: 0 9px; }
+  .compare-legend strong { font-size: 17px; }
+  .comparison-table :is(th, td) { padding: 6px; }
+  .comparison-table th:first-child { padding-left: 10px; width: 31%; }
+  .comparison-table :is(th, td):last-child { width: 42px; }
+  .comparison-table :is(th, td):nth-child(2) { width: 23%; }
+}

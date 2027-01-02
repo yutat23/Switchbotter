@@ -33,6 +33,15 @@ const de: Dict = {
   "onb.connect": "Verbinden",
   "onb.note": "Deine Zugangsdaten werden im Anmeldeinformationsspeicher dieses Computers abgelegt (Windows-Anmeldeinformationsverwaltung / macOS-Schlüsselbund) und nur an die offizielle SwitchBot-API gesendet.",
 
+  "view.history": "Verlauf",
+  "compare.noDevices": "Keine Geräte mit Verlauf verfügbar.",
+  "compare.empty": "Keine Messwerte für diesen Zeitraum.",
+  "compare.limit": "Bis zu {n} Geräte zum Vergleich auswählen.",
+  "compare.keys": "Mit Pfeiltasten blättern, Pos1 für den ersten und Ende für den letzten Messwert.",
+  "compare.series": "Messgerät",
+  "compare.last": "Letzter Wert",
+  "compare.offline": "Geräteliste nicht verfügbar. Nur der lokal gespeicherte Verlauf wird angezeigt.",
+
   "view.rooms": "Räume",
   "room.overview": "Alle Räume",
   "room.trend": "Verlauf der letzten 24 Stunden",
@@ -66,6 +75,12 @@ const de: Dict = {
   "home.unavailable": "Nicht verfügbar",
   "home.devicesFailed": "Geräteliste konnte nicht aktualisiert werden.",
   "home.scenesFailed": "Szenen konnten nicht aktualisiert werden.",
+  "attention.all": "Alle",
+  "attention.warning": "Gerätewarnungen",
+  "attention.battery": "Akku ≤ 20 %",
+  "attention.count": "{n} prüfen",
+  "home.undo": "Rückgängig",
+
   "home.statusFailed": "Einige Gerätestatus sind nicht verfügbar.",
   "home.retryFailed": "{n} erneut versuchen",
   "dev.position": "Öffnung",
@@ -131,6 +146,8 @@ const de: Dict = {
   "st.jammed": "Blockiert",
   "st.unknown": "Status unbekannt",
   "st.latch": "Falle verriegelt",
+  "st.lockMismatch": "Änderung nicht bestätigt",
+
   "st.confirming": "Schloss wird geprüft…",
   "st.doorOpen": "Tür offen",
   "st.contactOpen": "Offen",
@@ -352,6 +369,10 @@ const de: Dict = {
   "err.api171": "Hub ist offline",
   "err.api190": "Interner Gerätefehler (ungültiger Parameter oder keine Antwort)",
   "err.history": "Verlauf konnte nicht gelesen oder gespeichert werden ({detail})",
+  "err.csvLocation": "Wähle einen Speicherort außerhalb des Verlaufsordners der App.",
+  "hist.writeFailed": "Messwerte für {names} konnten nicht gespeichert werden. Prüfe den freien Speicherplatz und die Schreibrechte.",
+  "hist.retryWrite": "Neu abrufen und speichern",
+
   "err.csvExtension": "Bitte mit der Dateiendung .csv speichern.",
   "err.storage": "Einstellungen konnten nicht gespeichert werden.",
   "err.apiUnknown": "Unbekannter Fehler",

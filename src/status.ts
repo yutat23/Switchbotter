@@ -2,31 +2,23 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, isAccountError, isRecord, loadLocal, parseStatus, saveLocal, type Status } from "./api";
 import { hasKnownState, hasStatus, type DeviceItem, type StatusEntry } from "./devices";
 import { CACHE } from "./prefs";
+import { limitConcurrency } from "./queue";
 
 export type StatusMap = Record<string, StatusEntry>;
 const STALE_MS = 2 * 60_000;
 const CHECK_MS = 4_000;
 const RECHECK_MS = 8_000;
-const PENDING_MS = CHECK_MS + RECHECK_MS + 2000;
+// 最初の確認の応答が遅い場合も、相手のウィンドウで先に操作可能にしない。
+const PENDING_MS = CHECK_MS + RECHECK_MS + 2 * 15_000 + 2_000;
 
-/** 全体更新、個別更新、操作後の確認を同じ待ち行列で処理する。 */
-export function limitConcurrency(limit: number) {
-  let active = 0;
-  const queue: (() => void)[] = [];
-  return async <T,>(task: () => Promise<T>): Promise<T> => {
-    if (active >= limit) await new Promise<void>((resolve) => queue.push(resolve));
-    else active++;
-    try {
-      return await task();
-    } finally {
-      const next = queue.shift();
-      if (next) next();
-      else active--;
-    }
-  };
+type Cached = Pick<StatusEntry, "data" | "confirming" | "lockMismatch"> & { at: number; pending?: boolean; operation?: string };
+
+const sceneTarget = (d: DeviceItem) => !["sensor", "meter", "hub", "other"].includes(d.kind);
+
+function lastScene(now: number) {
+  const at = loadLocal(CACHE.lastScene, 0);
+  return Number.isSafeInteger(at) && at > 0 && at <= now ? at : 0;
 }
-
-type Cached = { at: number; data?: Status; confirming?: boolean; pending?: boolean; operation?: string };
 
 function cacheEntries(): Record<string, Cached> {
   const cache = loadLocal<unknown>(CACHE.statuses, null);
@@ -58,12 +50,15 @@ export class StatusStore {
   private schedule = limitConcurrency(3);
   private staged = new Map<string, Cached>();
   private flushTimer?: ReturnType<typeof setTimeout>;
+  private sceneTimer?: ReturnType<typeof setTimeout>;
+  private sceneAt = 0;
+  private sceneTargets = new Set<string>();
 
   constructor(private fetchStatus = api.getStatus, private delays = { check: CHECK_MS, recheck: RECHECK_MS }) {}
 
   snapshot = () => this.entries;
   hasDevice = (id: string) => this.devices.has(id);
-  hasWork = () => this.requests.size + this.pending.size + this.remote.size + this.staged.size > 0;
+  hasWork = () => this.requests.size + this.pending.size + this.remote.size + this.staged.size + this.sceneTargets.size > 0;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -76,6 +71,7 @@ export class StatusStore {
 
   private cancel(id: string) {
     this.requests.delete(id);
+    this.sceneTargets.delete(id);
     if (this.staged.delete(id) && !this.staged.size) {
       clearTimeout(this.flushTimer);
       this.flushTimer = undefined;
@@ -87,8 +83,10 @@ export class StatusStore {
   }
 
   setDevices(devices: DeviceItem[]) {
+    const previous = this.devices;
     this.devices = new Map(devices.filter(hasStatus).map((d) => [d.deviceId, d]));
-    const removed = Object.keys(this.entries).filter((id) => !this.devices.has(id));
+    const removed = Object.keys(this.entries).filter((id) =>
+      !this.devices.has(id) || this.devices.get(id)?.deviceType !== previous.get(id)?.deviceType);
     if (!removed.length) return;
     this.entries = { ...this.entries };
     for (const id of removed) {
@@ -98,11 +96,50 @@ export class StatusStore {
     this.listeners.forEach((f) => f());
   }
 
-  reset = () => this.setDevices([]);
+  reset = () => {
+    clearTimeout(this.sceneTimer);
+    this.sceneAt = 0;
+    this.sceneTargets.clear();
+    this.setDevices([]);
+  };
+
+  afterScene = () => {
+    const at = Date.now();
+    saveLocal(CACHE.lastScene, at);
+    this.followScene(at, at);
+  };
+
+  /** シーンの操作対象は取得できないため、操作できる実機だけを一度確認する。 */
+  followScene(at: number, now = Date.now()) {
+    if (!this.devices.size || !Number.isSafeInteger(at) || at <= 0 || at > now
+      || (at <= this.sceneAt && this.sceneAt <= now)) return;
+    this.sceneAt = at;
+    clearTimeout(this.sceneTimer);
+    const changes: StatusMap = {};
+    for (const [id, d] of this.devices) {
+      // シーンより古い個別操作の確認はシーン後の読み取りにまとめる。
+      // シーン実行後の操作は、後からシーン通知が届いても取り消さない。
+      const verifying = this.pending.has(id) || this.remote.has(id);
+      if (!sceneTarget(d) || (this.entries[id]?.at ?? 0) >= at + (verifying ? 0 : this.delays.check)) continue;
+      this.cancel(id);
+      this.sceneTargets.add(id);
+      // 直前の施錠状態を確定表示しない。シーン前に始まった取得も取り消す。
+      changes[id] = { loading: true, confirming: d.kind === "lock" };
+    }
+    if (!this.sceneTargets.size) return;
+    this.update(changes);
+    this.sceneTimer = setTimeout(() => {
+      const ids = [...this.sceneTargets];
+      this.sceneTargets.clear();
+      void this.refresh(ids);
+    }, Math.max(0, at + this.delays.check - now));
+  }
 
   /** ほかのウィンドウが更新した項目だけ取り込む。期限切れ・未取得の ID を返す。 */
   syncCache = (now = Date.now(), reopening = true) => {
     const cache = cacheEntries();
+    const scene = lastScene(now);
+    if (reopening && now - scene < this.delays.check) this.followScene(scene, now);
     const changes: StatusMap = {};
     const stale: string[] = [];
     for (const [id, d] of this.devices) {
@@ -114,8 +151,11 @@ export class StatusStore {
       if (own && (!operation || own.operation === operation)) continue;
       if (this.requests.has(id) && !operation) continue;
       const age = Number.isFinite(saved?.at) ? now - saved.at : Infinity;
+      const beforeScene = scene > 0 && sceneTarget(d)
+        && saved?.at < scene + (operation ? 0 : this.delays.check);
+      if (this.sceneTargets.has(id) && (beforeScene || !saved)) continue;
       if (!isRecord(saved) || age < 0 || (saved.confirming && !operation)
-        || (saved.pending && !operation) || age >= (operation ? PENDING_MS : STALE_MS)) {
+        || beforeScene || (saved.pending && !operation) || age >= (operation ? PENDING_MS : STALE_MS)) {
         stale.push(id);
         if (reopening && this.entries[id]) {
           this.cancel(id);
@@ -141,7 +181,8 @@ export class StatusStore {
       try {
         const data = parseStatus(id, saved.data);
         if (!hasKnownState(d, data)) throw { code: "invalidResponse" };
-        changes[id] = { data, at: saved.at, confirming: saved.confirming === true };
+        changes[id] = { data, at: saved.at, confirming: saved.confirming === true || (!!operation && d.kind === "lock"),
+          lockMismatch: saved.lockMismatch === true };
       } catch {
         stale.push(id);
         changes[id] = { at: saved.at, error: { code: "statusUnavailable" } };
@@ -158,13 +199,14 @@ export class StatusStore {
     if (!this.staged.size) return;
     const entries = cacheEntries();
     const now = Date.now();
+    const scene = lastScene(now);
     let sync = false;
     let changed = false;
     for (const [id, next] of this.staged) {
       const saved = entries[id];
       // 保存を待っている間に別の画面が得た新しい状態や確認待ちの操作を保護する。
-      if (id !== immediateId && Number.isFinite(saved?.at) && now >= saved.at
-        && (saved.at > next.at || (saved.pending && saved.operation && now - saved.at < PENDING_MS))) {
+      const pending = saved?.pending && saved.operation && saved.at >= scene && now - saved.at < PENDING_MS;
+      if (id !== immediateId && Number.isFinite(saved?.at) && now >= saved.at && (saved.at > next.at || pending)) {
         sync = true;
         continue;
       }
@@ -182,7 +224,7 @@ export class StatusStore {
     const operation = this.pending.get(id)?.operation;
     this.entries = { ...this.entries, [id]: { ...entry, at } };
     // エラー詳細は保存せず、失敗した機器は次に開いたときに再取得する。
-    this.staged.set(id, { at, data: entry.data, confirming: entry.confirming, pending: !!operation, operation });
+    this.staged.set(id, { at, data: entry.data, confirming: entry.confirming, lockMismatch: entry.lockMismatch, pending: !!operation, operation });
     if (batch) this.flushTimer ??= setTimeout(this.flush, 16);
     else this.flush(id);
   }
@@ -192,7 +234,7 @@ export class StatusStore {
     const jobs: Promise<void>[] = [];
     let accountError: unknown;
     for (const id of new Set(ids)) {
-      if (!this.devices.has(id) || this.remote.has(id)) continue;
+      if (!this.devices.has(id) || this.remote.has(id) || this.sceneTargets.has(id)) continue;
       const running = this.requests.get(id);
       if (running) {
         jobs.push(running);
@@ -212,13 +254,19 @@ export class StatusStore {
             this.reflect(id, data, pending.patch);
           } else {
             this.cancel(id);
-            this.commit(id, { data }, !pending);
+            const mismatch = pending?.patch?.lockState && !matches(data, pending.patch);
+            this.commit(id, mismatch ? { data, lockMismatch: true } : { data }, !pending);
           }
         } catch (error) {
           if (this.requests.get(id) !== job) return;
           if (isAccountError(error)) accountError = error;
           const pending = this.pending.get(id);
-          if (pending && (!pending.patch || pending.final)) this.cancel(id);
+          if (pending && (!pending.patch || pending.final || accountError)) this.cancel(id);
+          else if (pending?.patch?.lockState) {
+            // 1回目が通信エラーでも2回目の確認が終わるまでロックを操作させない。
+            this.reflect(id, this.entries[id]?.data ?? {}, pending.patch);
+            return;
+          }
           this.commit(id, { error: error ?? { code: "statusUnavailable" } }, !pending);
         } finally {
           if (this.requests.get(id) === job) this.requests.delete(id);
@@ -267,15 +315,31 @@ export function useDeviceStatus({ reloadOnShow = false } = {}) {
   const [store] = useState(() => new StatusStore());
   const statuses = useSyncExternalStore(store.subscribe, store.snapshot);
   useEffect(() => {
+    let deferredScene: number | undefined;
+    const resume = () => {
+      if (!document.hidden && deferredScene) {
+        store.followScene(deferredScene);
+        deferredScene = undefined;
+      }
+    };
     const sync = (e: StorageEvent) => {
-      if (e.key !== CACHE.statuses || !e.newValue) return;
+      if (e.key === null || (e.key === CACHE.lastScene && !e.newValue)) deferredScene = undefined;
+      if (!e.newValue) return;
+      if (e.key === CACHE.lastScene) {
+        deferredScene = loadLocal(CACHE.lastScene, 0);
+        resume();
+        return;
+      }
+      if (e.key !== CACHE.statuses) return;
       // パネルは開くたびに読み直す。非表示中は進行中の取得・操作がある場合だけ同期する。
       if (reloadOnShow && document.hidden && !store.hasWork()) return;
       store.syncCache(Date.now(), false);
     };
     window.addEventListener("storage", sync);
+    document.addEventListener("visibilitychange", resume);
     return () => {
       window.removeEventListener("storage", sync);
+      document.removeEventListener("visibilitychange", resume);
       store.reset();
     };
   }, [store, reloadOnShow]);

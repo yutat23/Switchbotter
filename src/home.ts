@@ -36,20 +36,28 @@ export function statusQueue(devices: DeviceItem[], prefs: Prefs): string[] {
 export function quickViews(devices: DeviceItem[], statuses: Record<string, StatusEntry>, t: TFn) {
   const powered = new Set<string>();
   const attention = new Set<string>();
+  const warning = new Set<string>();
+  const battery = new Set<string>();
+  const failed = new Set<string>();
   for (const d of devices) {
     if (!hasStatus(d)) continue;
     const id = d.deviceId;
     const entry = statuses[id];
     if (entry?.error != null) {
-      attention.add(id);
-      continue;
+      // 取得失敗の機器を、古い値で「電源オン」や「電池切れ」に分類しない。
+      failed.add(id);
+    } else if (entry) {
+      if (entry.confirming || entry.lockMismatch) warning.add(id);
+      if (entry.data) {
+        const state = summarize(d, entry.data, t);
+        if (state.on && (state.toggleable || isDualRelay(d))) powered.add(id);
+        if (state.warn) warning.add(id);
+        if (isLowBattery(entry.data)) battery.add(id);
+      }
     }
-    if (!entry?.data) continue;
-    const state = summarize(d, entry.data, t);
-    if (state.on && (state.toggleable || isDualRelay(d))) powered.add(id);
-    if (entry.confirming || state.warn || isLowBattery(entry.data)) attention.add(id);
+    if (failed.has(id) || warning.has(id) || battery.has(id)) attention.add(id);
   }
-  return { powered, attention };
+  return { powered, attention, warning, battery, failed };
 }
 
 export interface Section {

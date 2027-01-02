@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, isAccountError, type Scene, type Status } from "./api";
+import { api, isAccountError, isRecord, type Scene, type Status } from "./api";
 import { hasKnownState, isGroupableDevice, rememberLightMode, type DeviceItem } from "./devices";
 import { useI18n } from "./i18n";
 import type { Prefs } from "./prefs";
-import { limitConcurrency, type StatusMap, type StatusStore } from "./status";
+import { limitConcurrency } from "./queue";
+import type { StatusMap, StatusStore } from "./status";
 
 export type GroupCommandBuilder = (
   device: DeviceItem,
@@ -12,6 +13,9 @@ export type GroupCommandBuilder = (
 
 export type RunFn = (id: string, command: string, parameter?: unknown, patch?: Status,
   physical?: boolean, commandType?: string) => Promise<boolean>;
+
+const uncertain = (error: unknown) => isRecord(error)
+  && ["network", "parse", "http", "invalidResponse"].includes(String(error.code));
 
 export function groupMembers(ids: string[], devices: Map<string, DeviceItem>, hidden: Set<string>) {
   return [...new Set(ids)].flatMap((id) => {
@@ -74,12 +78,17 @@ export function useCommands(store: StatusStore, notify: (msg: string, tone?: "in
       await send(id, command, parameter, patch, physical, type);
       return active.current.has(id);
     } catch (e) {
+      // 通信が途中で切れた場合は実行されたか不明。再送せずに施錠状態だけを確認する。
+      if (!active.current.has(id)) return false;
+      if (patch?.lockState && uncertain(e)) {
+        store.afterCommand(id, patch);
+      }
       notify(err(e));
       return false;
     } finally {
       release([id]);
     }
-  }, [reserve, release, send, notify, err]);
+  }, [reserve, release, send, notify, err, store]);
 
   const runGroup = async (groupId: string, targets: DeviceItem[], build: GroupCommandBuilder) => {
     const jobs = targets.flatMap((d) => {
@@ -118,8 +127,12 @@ export function useCommands(store: StatusStore, notify: (msg: string, tone?: "in
     if (!reserve([scene.sceneId])) return;
     try {
       await api.executeScene(scene.sceneId);
+      if (!active.current.has(scene.sceneId)) return;
+      store.afterScene();
       notify(t("home.sceneDone", { name: scene.sceneName }), "info");
     } catch (e) {
+      if (!active.current.has(scene.sceneId)) return;
+      if (uncertain(e)) store.afterScene();
       notify(err(e));
     } finally {
       release([scene.sceneId]);

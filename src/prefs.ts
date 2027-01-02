@@ -1,5 +1,5 @@
 // お気に入り・非表示・並び順の保存（メインウィンドウとクイックパネルで共有）
-import { isRecord, loadLocal, saveLocal } from "./api";
+import { isRecord, loadLocal, parseDeviceList, saveLocal } from "./api";
 import type { Room } from "./rooms";
 
 export const INTERVALS = [0, 1, 5, 15, 30] as const;
@@ -115,6 +115,7 @@ export const CACHE = {
   list: "cache:list",
   scenes: "cache:scenes",
   statuses: "cache:statuses",
+  lastScene: "cache:lastScene",
 } as const;
 
 type CatalogKey = typeof CACHE.list | typeof CACHE.scenes;
@@ -124,11 +125,21 @@ export function cacheCatalog(key: CatalogKey, value: unknown, now = Date.now()) 
   return saveLocal(key, { at: now, value });
 }
 
-export function readCatalog(key: CatalogKey, now = Date.now()) {
+function catalogEntry(key: CatalogKey, now: number) {
   const saved = loadLocal<unknown>(key, null);
-  if (!isRecord(saved) || typeof saved.at !== "number" || !Number.isSafeInteger(saved.at)) return null;
-  const age = now - saved.at;
-  return age >= 0 && age < 60 * 60_000 ? saved.value : null;
+  if (!isRecord(saved) || typeof saved.at !== "number" || !Number.isSafeInteger(saved.at)
+    || saved.at <= 0 || saved.at > now) return null;
+  return { age: now - saved.at, value: saved.value };
+}
+
+export function readCatalog(key: CatalogKey, now = Date.now()) {
+  const saved = catalogEntry(key, now);
+  return saved && saved.age < 60 * 60_000 ? saved.value : null;
+}
+
+/** 期限切れの一覧を使えるのは端末内の履歴の参照だけ。操作・同期・記録対象には渡さない。 */
+export function historyCatalog(now = Date.now()) {
+  return parseDeviceList(catalogEntry(CACHE.list, now)?.value)?.deviceList ?? [];
 }
 
 export function clearDeviceCache() {

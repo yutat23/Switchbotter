@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { api, inTauri } from "./api";
+import { api } from "./api";
+import type { DeviceItem } from "./devices";
 import { DAY, historySamples, type HistoryRange, type Sample } from "./history";
+import { limitConcurrency } from "./queue";
 
 export interface Loaded {
   range: HistoryRange;
@@ -9,7 +10,7 @@ export interface Loaded {
   samples: Sample[];
 }
 
-interface Snapshot {
+export interface Snapshot {
   data: Loaded | null;
   error: unknown;
 }
@@ -18,13 +19,13 @@ const empty: Snapshot = { data: null, error: null };
 
 // 同じ機器・期間なら温度・湿度・CO₂のグラフと履歴画面で結果とタイマーを共有する。
 const periods = new Map<string, ReturnType<typeof createPeriod>>();
-let unlisten: Promise<() => void> | undefined;
+const read = limitConcurrency(3);
 
 export function historyRecorded(id: string) {
   for (const period of periods.values()) if (period.id === id) void period.load();
 }
 
-function refreshVisible() {
+export function refreshVisibleHistory() {
   for (const period of periods.values()) void period.load();
 }
 
@@ -60,8 +61,8 @@ function createPeriod(id: string, deviceType: string, range: HistoryRange) {
     const now = Math.floor(Date.now() / 1000);
     const from = now - range * DAY;
     try {
-      const rows = await api.getHistory(id, from);
-      if (request !== version) return;
+      const rows = await read(async () => request === version ? api.getHistory(id, from) : null);
+      if (request !== version || !rows) return;
       const samples = historySamples(rows, { deviceType }, from, now);
       publish({ data: { range, now, samples }, error: null });
     } catch (error) {
@@ -76,11 +77,8 @@ function createPeriod(id: string, deviceType: string, range: HistoryRange) {
 /** 最後のグラフを閉じたら履歴・タイマー・通知を解放する。 */
 export function subscribeHistory(id: string, deviceType: string, range: HistoryRange, receive: Subscriber) {
   if (!periods.size) {
-    document.addEventListener("visibilitychange", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisibleHistory);
     window.addEventListener("history-cleared", clearReadings);
-    if (inTauri) {
-      unlisten = listen<string>("history-recorded", (e) => historyRecorded(e.payload)).catch(() => () => {});
-    }
   }
   const key = `${id}:${range}:${deviceType}`;
   const period = periods.get(key) ?? createPeriod(id, deviceType, range);
@@ -93,10 +91,8 @@ export function subscribeHistory(id: string, deviceType: string, range: HistoryR
     period.cancel();
     periods.delete(key);
     if (!periods.size) {
-      document.removeEventListener("visibilitychange", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisibleHistory);
       window.removeEventListener("history-cleared", clearReadings);
-      void unlisten?.then((off) => off());
-      unlisten = undefined;
     }
   };
 }
@@ -105,4 +101,27 @@ export function useHistory(id: string, deviceType: string, range: HistoryRange, 
   const [state, setState] = useState(empty);
   useEffect(() => subscribeHistory(id, deviceType, range, setState), [id, deviceType, range, retry]);
   return state;
+}
+
+/** 一覧を再取得しても同じ機器は読み直さず、同時に届くグラフをまとめて描画する。 */
+export function useHistories(devices: DeviceItem[], range: HistoryRange) {
+  const key = JSON.stringify(devices.map((d) => [d.deviceId, d.deviceType]));
+  const [state, setState] = useState<{ key: string; range: HistoryRange; rows: Map<string, Snapshot> }>();
+  useEffect(() => {
+    const targets: [string, string][] = JSON.parse(key);
+    const rows = new Map<string, Snapshot>();
+    let frame: number | undefined;
+    const stops = targets.map(([id, type]) => subscribeHistory(id, type, range, (snapshot) => {
+      rows.set(id, snapshot);
+      frame ??= requestAnimationFrame(() => {
+        frame = undefined;
+        setState({ key, range, rows: new Map(rows) });
+      });
+    }));
+    return () => {
+      if (frame != null) cancelAnimationFrame(frame);
+      stops.forEach((stop) => stop());
+    };
+  }, [key, range]);
+  return state?.key === key && state.range === range ? state.rows : undefined;
 }

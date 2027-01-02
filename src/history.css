@@ -30,10 +30,6 @@
 .history-samples { font-variant-numeric: tabular-nums; color: var(--text); margin-bottom: 3px; }
 .history-saved { color: var(--c-switch); font-weight: 600; }
 
-.history-stale {
-  opacity: 0.5;
-}
-
 .history-empty {
   padding: 48px 16px;
   text-align: center;
