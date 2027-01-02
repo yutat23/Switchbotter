@@ -457,6 +457,23 @@ fn set_autostart(app: AppHandle, enabled: bool) -> AppResult<()> {
     result.map_err(|e| AppError::with("autostart", e))
 }
 
+/// 画面から任意の URL を開けないように、リンク先は Rust 側で固定する。
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum GithubPage {
+    Repository,
+    NewIssue,
+}
+
+#[tauri::command(async)]
+fn open_github(page: GithubPage) -> AppResult<()> {
+    let url = match page {
+        GithubPage::Repository => "https://github.com/yutat23/Switchbotter",
+        GithubPage::NewIssue => "https://github.com/yutat23/Switchbotter/issues/new",
+    };
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| AppError::with("openLink", e))
+}
+
 /// 最小化起動では WebView を作らないので、前回の表示言語のメニューを復元する。
 fn tray_labels(app: &AppHandle) -> Option<(String, String)> {
     let path = app.path().app_config_dir().ok()?.join("tray-labels.json");
@@ -945,6 +962,7 @@ pub fn run() {
             get_autostart,
             set_autostart,
             set_tray_labels,
+            open_github,
         ])
         .build(tauri::generate_context!())
         .expect("アプリの起動に失敗しました");

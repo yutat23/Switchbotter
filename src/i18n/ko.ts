@@ -325,6 +325,12 @@ const ko: Dict = {
   "set.accountSub": "저장된 토큰과 시크릿을 삭제합니다",
   "set.logout": "연결 해제",
   "set.logoutConfirm": "정말 해제",
+  "set.star": "Switchbotter가 마음에 드시나요?",
+  "set.starSub": "GitHub 스타로 응원해 주시면 개발에 큰 힘이 됩니다.",
+  "set.github": "GitHub에서 보기",
+  "set.feedback": "버그 신고 및 기능 제안",
+  "set.feedbackSub": "GitHub 이슈로 받고 있습니다.",
+  "set.issue": "이슈 작성",
   "set.keys": "{r} 새로 고침 · {f} 검색 · {s} 설정",
   "set.done": "완료",
   "upd.title": "버전 {v}",
@@ -380,6 +386,7 @@ const ko: Dict = {
   "err.emptyCredentials": "토큰과 시크릿을 입력하세요",
   "err.keychain": "자격 증명 저장소에 접근할 수 없습니다: {detail}",
   "err.autostart": "로그인 시 실행 설정을 변경할 수 없습니다: {detail}",
+  "err.openLink": "브라우저를 열 수 없습니다: {detail}",
   "err.internal": "내부 오류: {detail}",
 };
 

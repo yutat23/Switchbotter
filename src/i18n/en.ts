@@ -325,6 +325,12 @@ const en: Dict = {
   "set.accountSub": "Remove the saved token and secret",
   "set.logout": "Disconnect",
   "set.logoutConfirm": "Really disconnect",
+  "set.star": "Enjoying Switchbotter?",
+  "set.starSub": "A star on GitHub is a nice way to support its development.",
+  "set.github": "View on GitHub",
+  "set.feedback": "Report a bug or suggest a feature",
+  "set.feedbackSub": "Share it as an issue on GitHub.",
+  "set.issue": "Write an issue",
   "set.keys": "{r} Refresh · {f} Search · {s} Settings",
   "set.done": "Done",
   "upd.title": "Version {v}",
@@ -380,6 +386,7 @@ const en: Dict = {
   "err.emptyCredentials": "Please enter your token and secret",
   "err.keychain": "Could not access the credential store: {detail}",
   "err.autostart": "Could not change the launch-at-login setting: {detail}",
+  "err.openLink": "Could not open the browser: {detail}",
   "err.internal": "Internal error: {detail}",
 };
 

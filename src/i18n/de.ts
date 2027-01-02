@@ -325,6 +325,12 @@ const de: Dict = {
   "set.accountSub": "Gespeichertes Token und Secret löschen",
   "set.logout": "Trennen",
   "set.logoutConfirm": "Wirklich trennen",
+  "set.star": "Gefällt dir Switchbotter?",
+  "set.starSub": "Ein Stern auf GitHub motiviert zur Weiterentwicklung.",
+  "set.github": "Auf GitHub ansehen",
+  "set.feedback": "Fehler melden oder Funktion vorschlagen",
+  "set.feedbackSub": "Am besten als Issue auf GitHub.",
+  "set.issue": "Issue erstellen",
   "set.keys": "{r} Aktualisieren · {f} Suchen · {s} Einstellungen",
   "set.done": "Fertig",
   "upd.title": "Version {v}",
@@ -380,6 +386,7 @@ const de: Dict = {
   "err.emptyCredentials": "Bitte Token und Secret eingeben",
   "err.keychain": "Kein Zugriff auf den Anmeldeinformationsspeicher: {detail}",
   "err.autostart": "Autostart-Einstellung konnte nicht geändert werden: {detail}",
+  "err.openLink": "Der Browser konnte nicht geöffnet werden: {detail}",
   "err.internal": "Interner Fehler: {detail}",
 };
 

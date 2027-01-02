@@ -325,6 +325,12 @@ const fr: Dict = {
   "set.accountSub": "Supprimer le jeton et le secret enregistrés",
   "set.logout": "Déconnecter",
   "set.logoutConfirm": "Confirmer la déconnexion",
+  "set.star": "Switchbotter vous plaît ?",
+  "set.starSub": "Une étoile sur GitHub encourage son développement.",
+  "set.github": "Voir sur GitHub",
+  "set.feedback": "Signaler un bug ou proposer une fonction",
+  "set.feedbackSub": "Créez une issue sur GitHub.",
+  "set.issue": "Créer une issue",
   "set.keys": "{r} Actualiser · {f} Rechercher · {s} Réglages",
   "set.done": "OK",
   "upd.title": "Version {v}",
@@ -380,6 +386,7 @@ const fr: Dict = {
   "err.emptyCredentials": "Saisissez le jeton et le secret",
   "err.keychain": "Impossible d’accéder au coffre d’identifiants : {detail}",
   "err.autostart": "Impossible de modifier le lancement automatique : {detail}",
+  "err.openLink": "Impossible d’ouvrir le navigateur : {detail}",
   "err.internal": "Erreur interne : {detail}",
 };
 

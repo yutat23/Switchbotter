@@ -32,6 +32,7 @@ rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 chrono = { version = "0.4", default-features = false }
 tempfile = "3"
 tokio = { version = "1", features = ["sync", "time"] }
+tauri-plugin-opener = "2"
 
 [target.'cfg(windows)'.dependencies]
 # Tauri と同じ WebView2 の型で、非表示時のメモリ使用量を抑える。

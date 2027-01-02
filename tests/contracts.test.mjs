@@ -31,7 +31,7 @@ test("Rust の登録コマンド、画面からの呼び出し、Tauri の権限
   assert.ok(main.permissions.includes("allow-management"));
   const allowed = definitions.filter((d) => tray.permissions.includes(d.identifier)).flatMap((d) => d.commands.allow);
   for (const name of ["save_credentials", "clear_credentials", "get_history", "save_history_csv",
-    "clear_history", "configure_history", "set_autostart", "set_tray_labels"]) assert.ok(!allowed.includes(name), name);
+    "clear_history", "configure_history", "set_autostart", "set_tray_labels", "open_github"]) assert.ok(!allowed.includes(name), name);
   assert.ok(!tray.permissions.some((p) => /^(updater|process):/.test(p)));
   assert.ok(allowed.includes("send_command") && allowed.includes("open_main_window"));
 });

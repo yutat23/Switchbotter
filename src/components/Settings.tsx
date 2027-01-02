@@ -322,6 +322,23 @@ export function Settings({
           </div>
         </section>
 
+        <section className="group">
+          <div className="group-row">
+            <div>
+              <div className="row-title">{t("set.star")}</div>
+              <div className="row-sub">{t("set.starSub")}</div>
+            </div>
+            <SettingsAction label="set.github" run={() => api.openGithub("repository")} />
+          </div>
+          <div className="group-row">
+            <div>
+              <div className="row-title">{t("set.feedback")}</div>
+              <div className="row-sub">{t("set.feedbackSub")}</div>
+            </div>
+            <SettingsAction label="set.issue" run={() => api.openGithub("newIssue")} />
+          </div>
+        </section>
+
         <div className="sheet-footer">
           <span className="muted">
             Switchbotter {APP_VERSION} · {t("set.keys", { r: `${mod}R`, f: `${mod}F`, s: `${mod},` })}

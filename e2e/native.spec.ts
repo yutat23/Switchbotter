@@ -127,3 +127,24 @@ test("履歴の一部しか削除できなかった場合はエラーを表示�
   await expect(legend).toHaveCount(1);
   await expect(legend).toContainText("B");
 });
+
+test("設定からリポジトリと新しい Issue を開き、失敗した場合だけエラーを表示する", async ({ page }) => {
+  const calls: Record<string, unknown>[] = [];
+  await launch(page, (cmd, args) => {
+    if (cmd === "has_credentials") return true;
+    if (cmd === "get_devices") return { deviceList: [] };
+    if (cmd === "open_github") {
+      calls.push(args);
+      if (calls.length === 1) return { error: { code: "openLink", detail: "no browser" } };
+    }
+  });
+  await page.getByRole("button", { name: "設定", exact: true }).click();
+  const button = page.getByRole("button", { name: "GitHubで見る" });
+  await button.click();
+  const alert = page.getByRole("alert").filter({ hasText: "ブラウザーを開けませんでした" });
+  await expect(alert).toBeVisible();
+  await button.click();
+  await expect(alert).toBeHidden();
+  await page.getByRole("button", { name: "Issueを書く" }).click();
+  await expect.poll(() => calls).toEqual([{ page: "repository" }, { page: "repository" }, { page: "newIssue" }]);
+});
