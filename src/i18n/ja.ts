@@ -144,7 +144,7 @@ const ja = {
   "st.jammed": "エラー（詰まり）",
   "st.unknown": "状態不明",
   "st.latch": "ラッチ施錠",
-  "st.lockMismatch": "操作が反映されていません",
+  "st.lockMismatch": "操作の反映を確認できません",
 
   "st.confirming": "ロックの状態を確認中…",
   "st.doorOpen": "ドア開",

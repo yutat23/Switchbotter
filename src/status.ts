@@ -8,8 +8,10 @@ export type StatusMap = Record<string, StatusEntry>;
 const STALE_MS = 2 * 60_000;
 const CHECK_MS = 4_000;
 const RECHECK_MS = 8_000;
-// 最初の確認の応答が遅い場合も、相手のウィンドウで先に操作可能にしない。
-const PENDING_MS = CHECK_MS + RECHECK_MS + 2 * 15_000 + 2_000;
+// 施錠・解錠はクラウドへの反映が遅れることがあるため、古い状態が返る間は間隔を延ばして確認を続ける。
+const LOCK_RECHECKS_MS = [RECHECK_MS, 15_000, 30_000];
+// 確認のたびに共有時刻を更新する。次の確認の応答が遅い場合も、相手のウィンドウで先に操作可能にしない。
+const PENDING_MS = Math.max(CHECK_MS + RECHECK_MS, ...LOCK_RECHECKS_MS) + 2 * 15_000 + 2_000;
 
 type Cached = Pick<StatusEntry, "data" | "confirming" | "lockMismatch"> & { at: number; pending?: boolean; operation?: string };
 
@@ -54,7 +56,9 @@ export class StatusStore {
   private sceneAt = 0;
   private sceneTargets = new Set<string>();
 
-  constructor(private fetchStatus = api.getStatus, private delays = { check: CHECK_MS, recheck: RECHECK_MS }) {}
+  constructor(private fetchStatus = api.getStatus, private delays = {
+    check: CHECK_MS, rechecks: [RECHECK_MS], lockRechecks: LOCK_RECHECKS_MS,
+  }) {}
 
   snapshot = () => this.entries;
   hasDevice = (id: string) => this.devices.has(id);
@@ -250,7 +254,10 @@ export class StatusStore {
           if (this.requests.get(id) !== job) return;
           if (!hasKnownState(this.devices.get(id)!, data)) throw { code: "invalidResponse" };
           const pending = this.pending.get(id);
-          if (pending?.patch && !pending.final && !matches(data, pending.patch)) {
+          // 操作後に新しく報告された詰まりは古い状態ではないため、残りの確認を待たずに知らせる。
+          const before = this.entries[id]?.data?.lockState;
+          const jammed = pending?.patch?.lockState && data.lockState === "jammed" && before && before !== "jammed";
+          if (pending?.patch && !pending.final && !jammed && !matches(data, pending.patch)) {
             this.reflect(id, data, pending.patch);
           } else {
             this.cancel(id);
@@ -263,7 +270,7 @@ export class StatusStore {
           const pending = this.pending.get(id);
           if (pending && (!pending.patch || pending.final || accountError)) this.cancel(id);
           else if (pending?.patch?.lockState) {
-            // 1回目が通信エラーでも2回目の確認が終わるまでロックを操作させない。
+            // 途中で通信エラーになっても最後の確認が終わるまでロックを操作させない。
             this.reflect(id, this.entries[id]?.data ?? {}, pending.patch);
             return;
           }
@@ -296,18 +303,18 @@ export class StatusStore {
     this.pending.set(id, pending);
     if (pending.patch) this.reflect(id, this.entries[id]?.data ?? {}, pending.patch);
     else this.commit(id, { ...this.entries[id], loading: false });
-    pending.timer = setTimeout(async () => {
-      if (this.pending.get(id) !== pending) return;
-      await this.refresh([id]);
-      if (this.pending.get(id) !== pending) return;
-      if (!pending.patch) return this.cancel(id);
+    const rechecks = !pending.patch ? [] : pending.patch.lockState ? this.delays.lockRechecks : this.delays.rechecks;
+    const verify = (delay: number, rest: number[]) => {
       pending.timer = setTimeout(async () => {
         if (this.pending.get(id) !== pending) return;
-        pending.final = true;
+        pending.final = !rest.length;
         await this.refresh([id]);
-        if (this.pending.get(id) === pending) this.cancel(id);
-      }, this.delays.recheck);
-    }, this.delays.check);
+        if (this.pending.get(id) !== pending) return;
+        if (rest.length) verify(rest[0], rest.slice(1));
+        else this.cancel(id);
+      }, delay);
+    };
+    verify(this.delays.check, rechecks);
   };
 }
 
