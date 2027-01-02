@@ -146,7 +146,7 @@ const ko: Dict = {
   "st.jammed": "걸림 오류",
   "st.unknown": "상태 알 수 없음",
   "st.latch": "래치 잠김",
-  "st.lockMismatch": "변경이 반영되지 않았습니다",
+  "st.lockMismatch": "변경을 확인할 수 없습니다",
 
   "st.confirming": "잠금 상태 확인 중…",
   "st.doorOpen": "문 열림",

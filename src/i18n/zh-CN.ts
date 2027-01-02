@@ -146,7 +146,7 @@ const zhCN: Dict = {
   "st.jammed": "卡住",
   "st.unknown": "状态未知",
   "st.latch": "锁舌已锁定",
-  "st.lockMismatch": "操作未生效",
+  "st.lockMismatch": "无法确认操作结果",
 
   "st.confirming": "正在确认锁的状态…",
   "st.doorOpen": "门已开",

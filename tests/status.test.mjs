@@ -293,7 +293,7 @@ test("操作が反映されない場合は2回確認し、最後の実測値か�
       calls++;
       if (fail && calls > 1) throw { code: "network" };
       return { lockState: "unlocked" };
-    }, { check: 2, recheck: 2 });
+    }, { check: 2, rechecks: [2], lockRechecks: [2] });
     t.after(store.reset);
     store.setDevices([device("lock", "Smart Lock")]);
     await store.refresh(["lock"]);
@@ -449,7 +449,17 @@ test("ロックの1回目の通信失敗後も操作を再開せず、最終確�
   assert.equal(main.snapshot().L.confirming, true);
   assert.equal(tray.snapshot().L.confirming, true);
   fail = false;
-  t.mock.timers.tick(8000);
+  for (const delay of [8000, 15_000]) {
+    t.mock.timers.tick(delay);
+    await flush();
+    tray.syncCache();
+    assert.equal(main.snapshot().L.confirming, true);
+    assert.equal(tray.snapshot().L.confirming, true);
+  }
+  t.mock.timers.tick(29_999);
+  await flush();
+  assert.equal(tray.snapshot().L.confirming, true);
+  t.mock.timers.tick(1);
   await flush();
   tray.syncCache();
   for (const store of [main, tray]) {
@@ -459,4 +469,45 @@ test("ロックの1回目の通信失敗後も操作を再開せず、最終確�
   }
   await main.refresh(["L"]);
   assert.ok(!main.snapshot().L.lockMismatch);
+});
+
+test("施錠の反映が遅れて古い状態が返っても、確認を続けて反映後の状態で確定する", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  let lockState = "unlocked";
+  let calls = 0;
+  const store = new StatusStore(async () => { calls++; return { lockState }; });
+  t.after(store.reset);
+  store.setDevices([device("L", "Smart Lock")]);
+  await store.refresh(["L"]);
+  store.afterCommand("L", { lockState: "locked" });
+  for (const delay of [4000, 8000]) {
+    t.mock.timers.tick(delay);
+    await flush();
+    assert.equal(store.snapshot().L.confirming, true);
+  }
+  lockState = "locked";
+  t.mock.timers.tick(15_000);
+  await flush();
+  assert.equal(store.snapshot().L.data.lockState, "locked");
+  assert.ok(!store.snapshot().L.confirming && !store.snapshot().L.lockMismatch);
+  // 反映を確認したら、残りの確認で API を呼ばない。
+  t.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(calls, 4);
+});
+
+test("操作後に詰まりが報告されたら、残りの確認を待たずに知らせる", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  let lockState = "unlocked";
+  const store = new StatusStore(async () => ({ lockState }));
+  t.after(store.reset);
+  store.setDevices([device("L", "Smart Lock")]);
+  await store.refresh(["L"]);
+  store.afterCommand("L", { lockState: "locked" });
+  lockState = "jammed";
+  t.mock.timers.tick(4000);
+  await flush();
+  assert.equal(store.snapshot().L.data.lockState, "jammed");
+  assert.ok(!store.snapshot().L.confirming);
+  assert.equal(store.snapshot().L.lockMismatch, true);
 });

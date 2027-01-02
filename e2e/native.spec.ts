@@ -59,6 +59,7 @@ test("機器が0台でも自動更新で失敗した一覧だけを再試行し�
 });
 
 test("認証情報はウィンドウを離れると隠す。解錠の応答が届かなくても再送せず実測値を確認する", async ({ page }) => {
+  await page.clock.install();
   const sent: string[] = [];
   let reads = 0;
   let listRequests = 0;
@@ -93,11 +94,16 @@ test("認証情報はウィンドウを離れると隠す。解錠の応答が�
   await tile.getByRole("button", { name: "解錠する" }).click();
   await tile.getByRole("button", { name: "もう一度押して解錠" }).click();
   await expect(tile).toContainText("確認中");
-  await expect(tile.getByRole("alert")).toContainText("操作が反映されていません", { timeout: 17000 });
+  for (const [i, delay] of [4_000, 8_000, 15_000, 30_000].entries()) {
+    await expect(tile).toContainText("確認中");
+    await page.clock.fastForward(delay);
+    await expect.poll(() => reads).toBe(i + 2);
+  }
+  await expect(tile.getByRole("alert")).toContainText("操作の反映を確認できません");
   await expect(tile).toContainText("施錠中");
   await expect(page.locator(".nav-attention")).toContainText("1");
   expect(sent).toEqual(["unlock"]);
-  expect(reads).toBe(3);
+  expect(reads).toBe(5);
 });
 
 test("履歴の一部しか削除できなかった場合はエラーを表示し、残った記録を読み直す", async ({ page }) => {
