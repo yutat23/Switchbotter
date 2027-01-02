@@ -146,6 +146,9 @@ const fr: Dict = {
   "st.jammed": "Bloquée",
   "st.unknown": "État inconnu",
   "st.latch": "Loquet verrouillé",
+  "st.halfLocked": "Partiellement verrouillée",
+  "st.locking": "Verrouillage…",
+  "st.unlocking": "Déverrouillage…",
   "st.lockMismatch": "Changement non confirmé",
 
   "st.confirming": "Vérification de la serrure…",

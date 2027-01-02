@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 // 通常のブラウザーデモを通らず、Tauri の画面から発行されるコマンドを公式モックで受ける。
-async function launch(page: Page, handle: (cmd: string, args: Record<string, unknown>) => unknown) {
+async function launch(page: Page, handle: (cmd: string, args: Record<string, unknown>) => unknown, label = "main") {
   const result = await build({
     configFile: false, publicDir: false, logLevel: "silent",
     build: {
@@ -20,7 +20,7 @@ async function launch(page: Page, handle: (cmd: string, args: Record<string, unk
   });
   await page.addInitScript({ content: `
     ${bundle.output[0].code}
-    bridge.mockWindows("main");
+    bridge.mockWindows("${label}");
     bridge.mockIPC(async (cmd, args) => {
       const result = await window.handleCommand(cmd, args);
       if (result.error) throw result.error;
@@ -153,4 +153,38 @@ test("設定からリポジトリと新しい Issue を開き、失敗した場�
   await expect(alert).toBeHidden();
   await page.getByRole("button", { name: "Issueを書く" }).click();
   await expect.poll(() => calls).toEqual([{ page: "repository" }, { page: "repository" }, { page: "newIssue" }]);
+});
+
+test("詰まりや半施錠のロックも、ホームとクイックパネルから施錠し直せる", async ({ page, context }) => {
+  const sent: unknown[] = [];
+  const states: Record<string, string> = { J: "jammed", B: "latchBoltLocked", H: "halfLocked" };
+  const handle = (cmd: string, args: Record<string, unknown>) => {
+    if (cmd === "has_credentials") return true;
+    if (cmd === "get_devices") {
+      return { deviceList: Object.keys(states).map((deviceId) => ({ deviceId, deviceType: "Smart Lock Ultra", deviceName: deviceId })) };
+    }
+    if (cmd === "get_device_status") return { lockState: states[String(args.deviceId)] };
+    if (cmd === "send_command") sent.push([args.deviceId, args.command]);
+  };
+  await launch(page, handle);
+  for (const [id, label] of [["J", "エラー（詰まり）"], ["B", "ラッチ施錠"], ["H", "半施錠"]]) {
+    const tile = page.locator(`[data-id="${id}"]`);
+    await expect(tile).toContainText(label);
+    await expect(tile.getByRole("button", { name: "状態を更新" })).toBeVisible();
+    await tile.getByRole("button", { name: "施錠する" }).click();
+    await expect(tile).toContainText("確認中");
+  }
+  expect(sent).toEqual([["J", "lock"], ["B", "lock"], ["H", "lock"]]);
+
+  await page.evaluate(() => {
+    localStorage.removeItem("cache:statuses");
+    localStorage.setItem("favorites", JSON.stringify(["J"]));
+  });
+  await page.close();
+  const panel = await context.newPage();
+  await launch(panel, handle, "tray");
+  await expect(panel.getByText("エラー（詰まり）")).toBeVisible();
+  await panel.getByRole("button", { name: "施錠", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(4);
+  expect(sent[3]).toEqual(["J", "lock"]);
 });

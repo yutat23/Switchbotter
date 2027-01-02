@@ -195,11 +195,21 @@ export function relayCommand(channel: 1 | 2, on: boolean) {
   };
 }
 
+const LOCK_LABELS: Record<string, MessageKey> = {
+  locked: "st.locked",
+  unlocked: "st.unlocked",
+  latchBoltLocked: "st.latch",
+  halfLocked: "st.halfLocked",
+  locking: "st.locking",
+  unlocking: "st.unlocking",
+  jammed: "st.jammed",
+};
+
 /** 状態が判別できないときは、オフや正常と決めつけて操作を促さない。 */
 export function hasKnownState(d: DeviceItem, s: Status) {
   if (s.onlineStatus === "offline") return false;
   switch (d.kind) {
-    case "lock": return ["locked", "unlocked", "jammed", "latchBoltLocked"].includes(s.lockState);
+    case "lock": return s.lockState in LOCK_LABELS;
     case "sensor":
       if (/contact/i.test(d.deviceType)) return ["open", "close", "closed", "timeOutNotClose"].includes(s.openState);
       if (/water/i.test(d.deviceType)) return s.status === 0 || s.status === 1;
@@ -335,16 +345,7 @@ export function summarize(d: DeviceItem, s: Status, t: TFn): Summary {
     }
     case "lock": {
       const locked = s.lockState === "locked";
-      const state =
-        s.lockState === "locked"
-          ? t("st.locked")
-          : s.lockState === "unlocked"
-            ? t("st.unlocked")
-            : s.lockState === "latchBoltLocked"
-              ? t("st.latch")
-              : s.lockState === "jammed"
-                ? t("st.jammed")
-                : "";
+      const state = s.lockState in LOCK_LABELS ? t(LOCK_LABELS[s.lockState]) : "";
       const door = s.doorState === "opened" || s.doorState === "open" ? ` · ${t("st.doorOpen")}` : "";
       return { on: locked, sub: state + door, toggleable: false, warn: !!door || (!!s.lockState && !locked) };
     }

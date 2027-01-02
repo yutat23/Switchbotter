@@ -33,6 +33,8 @@ interface Pending {
   patch?: Status;
   timer?: ReturnType<typeof setTimeout>;
   final: boolean;
+  /** 操作後に新しく報告された詰まり。確認を続ける間も表示する。 */
+  jammed?: boolean;
 }
 
 function matches(data: Status, patch: Status) {
@@ -120,11 +122,18 @@ export class StatusStore {
     this.sceneAt = at;
     clearTimeout(this.sceneTimer);
     const changes: StatusMap = {};
+    const delay = Math.max(0, at + this.delays.check - now);
     for (const [id, d] of this.devices) {
       // シーンより古い個別操作の確認はシーン後の読み取りにまとめる。
       // シーン実行後の操作は、後からシーン通知が届いても取り消さない。
       const verifying = this.pending.has(id) || this.remote.has(id);
       if (!sceneTarget(d) || (this.entries[id]?.at ?? 0) >= at + (verifying ? 0 : this.delays.check)) continue;
+      // 自分が送った施錠・解錠の確認は打ち切らず、シーンの実行時刻から確認し直す。
+      const patch = this.pending.get(id)?.patch;
+      if (patch?.lockState) {
+        this.afterCommand(id, patch, delay);
+        continue;
+      }
       this.cancel(id);
       this.sceneTargets.add(id);
       // 直前の施錠状態を確定表示しない。シーン前に始まった取得も取り消す。
@@ -136,14 +145,14 @@ export class StatusStore {
       const ids = [...this.sceneTargets];
       this.sceneTargets.clear();
       void this.refresh(ids);
-    }, Math.max(0, at + this.delays.check - now));
+    }, delay);
   }
 
   /** ほかのウィンドウが更新した項目だけ取り込む。期限切れ・未取得の ID を返す。 */
   syncCache = (now = Date.now(), reopening = true) => {
-    const cache = cacheEntries();
     const scene = lastScene(now);
     if (reopening && now - scene < this.delays.check) this.followScene(scene, now);
+    const cache = cacheEntries();
     const changes: StatusMap = {};
     const stale: string[] = [];
     for (const [id, d] of this.devices) {
@@ -185,7 +194,7 @@ export class StatusStore {
       try {
         const data = parseStatus(id, saved.data);
         if (!hasKnownState(d, data)) throw { code: "invalidResponse" };
-        changes[id] = { data, at: saved.at, confirming: saved.confirming === true || (!!operation && d.kind === "lock"),
+        changes[id] = { data, at: saved.at, confirming: saved.confirming === true || (!!operation && d.kind === "lock" && !saved.lockMismatch),
           lockMismatch: saved.lockMismatch === true };
       } catch {
         stale.push(id);
@@ -254,10 +263,9 @@ export class StatusStore {
           if (this.requests.get(id) !== job) return;
           if (!hasKnownState(this.devices.get(id)!, data)) throw { code: "invalidResponse" };
           const pending = this.pending.get(id);
-          // 操作後に新しく報告された詰まりは古い状態ではないため、残りの確認を待たずに知らせる。
           const before = this.entries[id]?.data?.lockState;
-          const jammed = pending?.patch?.lockState && data.lockState === "jammed" && before && before !== "jammed";
-          if (pending?.patch && !pending.final && !jammed && !matches(data, pending.patch)) {
+          if (pending?.patch?.lockState && data.lockState === "jammed" && before && before !== "jammed") pending.jammed = true;
+          if (pending?.patch && !pending.final && !matches(data, pending.patch)) {
             this.reflect(id, data, pending.patch);
           } else {
             this.cancel(id);
@@ -291,10 +299,13 @@ export class StatusStore {
 
   private reflect(id: string, data: Status, patch: Status) {
     // 送信成功は施錠完了を意味しない。クラウドから確認が取れるまで操作を止める。
-    this.commit(id, "lockState" in patch ? { data, confirming: true } : { data: { ...data, ...patch } });
+    // 新しい詰まりはすぐに知らせ、操作し直せるようにする。前回の詰まりが遅れて届いた場合に備えて確認は続ける。
+    const jammed = this.pending.get(id)?.jammed && data.lockState === "jammed";
+    this.commit(id, jammed ? { data, lockMismatch: true }
+      : "lockState" in patch ? { data, confirming: true } : { data: { ...data, ...patch } });
   }
 
-  afterCommand = (id: string, patch?: Status) => {
+  afterCommand = (id: string, patch?: Status, delay = this.delays.check) => {
     if (!this.devices.has(id)) return;
     const prev = this.pending.get(id)?.patch;
     this.cancel(id);
@@ -314,7 +325,7 @@ export class StatusStore {
         else this.cancel(id);
       }, delay);
     };
-    verify(this.delays.check, rechecks);
+    verify(delay, rechecks);
   };
 }
 

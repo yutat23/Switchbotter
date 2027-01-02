@@ -401,9 +401,13 @@ function DeviceRow({ d, entry, busy, run, onRetry }: {
   } else if (d.kind === "bot") {
     action = <Pill disabled={disabled} onClick={() => run(d.deviceId, "press")}>{t("dev.press")}</Pill>;
   } else if (d.kind === "lock") {
-    action = s.lockState === "locked" || s.lockState === "unlocked"
-      ? <LockButton compact locked={sum.on} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />
-      : <Pill icon="refresh" title={t("menu.refresh")} disabled={entry.loading} onClick={onRetry} />;
+    action = (
+      <>
+        {s.lockState !== "locked" && s.lockState !== "unlocked"
+          && <Pill icon="refresh" title={t("menu.refresh")} disabled={entry.loading} onClick={onRetry} />}
+        <LockButton compact locked={sum.on} disabled={disabled} onCommand={(c, p, patch) => run(d.deviceId, c, p, patch)} />
+      </>
+    );
   } else if (d.kind === "curtain") {
     const move = (open: boolean) => {
       const c = curtainCommand(d.deviceType, open);

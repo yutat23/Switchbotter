@@ -34,7 +34,7 @@ Tauri v2 ＋ React ＋ TypeScript で作っており、SwitchBot 公式 API v1.1
 
 </details>
 
-<sub>このブランチの画面をデモデータで撮影しました。公開中のバージョンと異なる場合があります。</sub>
+<sub>デモデータで撮影しました。</sub>
 
 ## ダウンロード
 

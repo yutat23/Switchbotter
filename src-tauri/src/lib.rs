@@ -606,7 +606,7 @@ fn build_window(app: &AppHandle, label: &str) -> tauri::Result<tauri::WebviewWin
     app.state::<AppState>()
         .window(label)
         .vibrancy
-        .store(apply_vibrancy(&w, panel), Ordering::Relaxed);
+        .store(apply_vibrancy_to(&w, panel), Ordering::Relaxed);
     Ok(w)
 }
 
@@ -764,6 +764,25 @@ fn position_panel(w: tauri::WebviewWindow, cursor: PhysicalPosition<f64>) {
     let _ = w.show();
     let _ = w.set_focus();
     let _ = w.emit_to(PANEL, "tray-panel-opened", ());
+}
+
+/// 画面はワーカーでも作るため、メインスレッドが必要な macOS では処理を移して結果を待つ。
+/// メインスレッドから呼んだ場合はその場で実行される。
+#[cfg(target_os = "macos")]
+fn apply_vibrancy_to(window: &tauri::WebviewWindow, panel: bool) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(apply_vibrancy(&target, panel));
+        })
+        .is_ok()
+        && rx.recv().unwrap_or(false)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn apply_vibrancy_to(window: &tauri::WebviewWindow, panel: bool) -> bool {
+    apply_vibrancy(window, panel)
 }
 
 /// すりガラス効果（Windows: Mica / macOS: vibrancy）を適用する
