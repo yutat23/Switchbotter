@@ -33,6 +33,15 @@ const en: Dict = {
   "onb.connect": "Connect",
   "onb.note": "Your credentials are stored in this computer’s credential store (Windows Credential Manager / macOS Keychain) and are only sent to the official SwitchBot API.",
 
+  "view.history": "History",
+  "compare.noDevices": "No devices support history.",
+  "compare.empty": "No readings for this metric in the selected period.",
+  "compare.limit": "Select up to {n} devices to compare.",
+  "compare.keys": "Use the arrow keys to explore readings, Home for the first and End for the last.",
+  "compare.series": "Source",
+  "compare.last": "Last reading",
+  "compare.offline": "Couldn’t load the device list. Only history saved on this computer is available.",
+
   "view.rooms": "Rooms",
   "room.overview": "All rooms",
   "room.trend": "Last 24 hours",
@@ -66,6 +75,12 @@ const en: Dict = {
   "home.unavailable": "Unavailable",
   "home.devicesFailed": "Couldn’t refresh the device list.",
   "home.scenesFailed": "Couldn’t refresh scenes.",
+  "attention.all": "All",
+  "attention.warning": "Device alerts",
+  "attention.battery": "Battery ≤ 20%",
+  "attention.count": "{n} need attention",
+  "home.undo": "Undo",
+
   "home.statusFailed": "Some device statuses are unavailable.",
   "home.retryFailed": "Retry {n} failed",
   "dev.position": "Opening",
@@ -131,6 +146,8 @@ const en: Dict = {
   "st.jammed": "Jammed",
   "st.unknown": "Unknown state",
   "st.latch": "Latch engaged",
+  "st.lockMismatch": "Change not confirmed",
+
   "st.confirming": "Checking the lock…",
   "st.doorOpen": "Door open",
   "st.contactOpen": "Open",
@@ -352,6 +369,10 @@ const en: Dict = {
   "err.api171": "Hub is offline",
   "err.api190": "Device internal error (invalid parameter or no response)",
   "err.history": "Could not read or write the history ({detail})",
+  "err.csvLocation": "Choose a location outside the app’s history folder.",
+  "hist.writeFailed": "Couldn’t save readings for {names}. Check free space and write permissions.",
+  "hist.retryWrite": "Refresh and save",
+
   "err.csvExtension": "Use the .csv extension.",
   "err.storage": "Couldn’t save settings on this computer.",
   "err.apiUnknown": "Unknown error",

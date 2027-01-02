@@ -90,13 +90,14 @@ function Save-Framed([string]$raw, [int]$w, [int]$h, [bool]$dark, [string]$out) 
 # ---------- 撮影する画面 ----------
 # ?shot     : 撮影用の表示（エアコン運転中・パネルを実寸に固定）
 # ?wc=...   : ウィンドウボタンのスタイル
-# #settings : 設定 / #history : 測定値の履歴 / #tray : クイックパネル
+# #settings : 設定 / #history : 測定値の履歴 / #compare : 環境履歴の比較 / #tray : クイックパネル
 # vw はブラウザの幅。ヘッドレスでは狭いウィンドウを作れないため、パネルは広めに撮って切り出す。
 # メイン画面を先に撮ること（お気に入りなどのデモ用初期データがそこで入る）。
 $shots = @(
   @{ n = 'main';      q = '';          w = 1100; h = 850; vw = 1100; dark = $false },
   @{ n = 'main-dark'; q = '';          w = 1100; h = 850; vw = 1100; dark = $true },
   @{ n = 'main-list'; q = '&list';     w = 1100; h = 980; vw = 1100; dark = $false },
+  @{ n = 'compare';   q = '&extra#compare'; w = 1100; h = 880; vw = 1100; dark = $false },
   @{ n = 'history';   q = '#history';  w = 1100; h = 960; vw = 1100; dark = $false },
   @{ n = 'settings';  q = '#settings'; w = 1100; h = 1380; vw = 1100; dark = $false },
   @{ n = 'panel';     q = '#tray';     w = 340;  h = 520; vw = 600;  dark = $false }

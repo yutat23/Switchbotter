@@ -314,3 +314,149 @@ test("操作が反映されない場合は2回確認し、最後の実測値か�
     assert.equal(JSON.parse(storage.get(CACHE.statuses)).entries.lock.pending, false);
   }
 });
+
+test("短時間のシーン実行をまとめ、表示中の操作できる機器だけを再取得する", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_800_000_000_000 });
+  const calls = [];
+  const store = new StatusStore(async (id) => {
+    calls.push(id);
+    if (id === "lock") return { lockState: "locked" };
+    if (id === "meter") return { temperature: 20 };
+    return { power: "off" };
+  });
+  t.after(store.reset);
+  const devices = [device("A"), device("lock", "Smart Lock"), device("meter", "Hub 2"),
+    device("cloudOff", "Plug", false), device("B")];
+  store.setDevices(devices);
+  await store.refresh(["A", "lock", "meter"]);
+  calls.length = 0;
+  store.afterScene();
+  assert.equal(store.snapshot().lock.confirming, true);
+  assert.equal(store.snapshot().lock.data, undefined);
+  assert.equal(store.snapshot().meter.data.temperature, 20);
+  assert.equal(store.hasWork(), true);
+  t.mock.timers.tick(3000);
+  store.afterScene();
+  store.setDevices(devices.slice(0, -1));
+  await store.refresh(["A", "lock"]);
+  t.mock.timers.tick(3999);
+  await flush();
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.deepEqual(calls, ["A", "lock"]);
+  assert.equal(store.snapshot().lock.data.lockState, "locked");
+  assert.equal(store.hasWork(), false);
+  assert.equal(store.snapshot().B, undefined);
+  store.afterScene();
+  store.reset();
+  t.mock.timers.tick(4000);
+  await flush();
+  assert.equal(calls.length, 2);
+});
+
+test("個別操作の確認中にシーンが実行されたら、両画面で古い予約を破棄してシーン後の実測値を使う", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  let calls = 0;
+  const main = new StatusStore(async () => { calls++; return { power: "off" }; });
+  const tray = new StatusStore(async () => ({ power: "off" }));
+  for (const store of [main, tray]) {
+    t.after(store.reset);
+    store.setDevices([device("A")]);
+  }
+  main.afterCommand("A", { power: "on" });
+  tray.syncCache();
+  assert.equal(tray.snapshot().A.data.power, "on");
+  t.mock.timers.tick(3000);
+  tray.afterScene();
+  main.followScene(Date.now());
+  assert.equal(main.snapshot().A.data, undefined);
+  assert.equal(tray.snapshot().A.data, undefined);
+  t.mock.timers.tick(3999);
+  await flush();
+  assert.equal(calls, 0);
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(calls, 1);
+  const { entries } = JSON.parse(storage.get(CACHE.statuses));
+  assert.equal(entries.A.pending, false);
+  assert.equal(entries.A.data.power, "off");
+  assert.equal(main.hasWork(), false);
+  assert.equal(tray.hasWork(), false);
+});
+
+test("遅れて届いたシーン通知で後続の個別操作を取り消さない", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  const store = new StatusStore(async () => ({ power: "on" }));
+  t.after(store.reset);
+  store.setDevices([device("A")]);
+  const scene = Date.now();
+  t.mock.timers.tick(100);
+  store.afterCommand("A", { power: "on" });
+  store.followScene(scene);
+  assert.equal(store.snapshot().A.data.power, "on");
+  t.mock.timers.tick(4000);
+  await flush();
+  assert.equal(store.hasWork(), false);
+});
+
+test("シーン前に開始した取得を破棄し、パネルを開き直しても古い状態を使わない", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  let resolve;
+  const main = new StatusStore(() => new Promise((finish) => { resolve = finish; }));
+  const tray = new StatusStore(async () => ({ power: "off" }));
+  for (const store of [main, tray]) {
+    t.after(store.reset);
+    store.setDevices([device("A")]);
+  }
+  await tray.refresh(["A"]);
+  const before = main.refresh(["A"]);
+  await flush();
+  main.afterScene();
+  tray.syncCache();
+  assert.equal(tray.snapshot().A.data, undefined);
+  resolve({ power: "on" });
+  await before;
+  assert.equal(main.snapshot().A.data, undefined);
+  main.reset();
+  tray.reset();
+  t.mock.timers.tick(5000);
+  tray.setDevices([device("A")]);
+  assert.deepEqual(tray.syncCache(), ["A"]);
+  assert.equal(tray.snapshot().A?.data, undefined);
+  await tray.refresh(["A"]);
+  assert.deepEqual(tray.syncCache(), []);
+});
+
+test("ロックの1回目の通信失敗後も操作を再開せず、最終確認の不一致は実測値と一緒に共有する", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+  let fail = false;
+  const main = new StatusStore(async () => {
+    if (fail) throw { code: "network" };
+    return { lockState: "locked" };
+  });
+  const tray = new StatusStore();
+  for (const store of [main, tray]) {
+    t.after(store.reset);
+    store.setDevices([device("L", "Smart Lock")]);
+  }
+  await main.refresh(["L"]);
+  main.afterCommand("L", { lockState: "unlocked" });
+  fail = true;
+  t.mock.timers.tick(4000);
+  await flush();
+  tray.syncCache();
+  assert.equal(main.snapshot().L.confirming, true);
+  assert.equal(tray.snapshot().L.confirming, true);
+  fail = false;
+  t.mock.timers.tick(8000);
+  await flush();
+  tray.syncCache();
+  for (const store of [main, tray]) {
+    assert.equal(store.snapshot().L.data.lockState, "locked");
+    assert.equal(store.snapshot().L.lockMismatch, true);
+    assert.ok(!store.snapshot().L.confirming);
+  }
+  await main.refresh(["L"]);
+  assert.ok(!main.snapshot().L.lockMismatch);
+});

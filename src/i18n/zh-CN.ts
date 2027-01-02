@@ -33,6 +33,15 @@ const zhCN: Dict = {
   "onb.connect": "连接",
   "onb.note": "凭据保存在本机的凭据存储中（Windows 凭据管理器 / macOS 钥匙串），只会发送至 SwitchBot 官方 API。",
 
+  "view.history": "环境历史",
+  "compare.noDevices": "没有支持历史记录的设备。",
+  "compare.empty": "所选时间段内没有此项的记录。",
+  "compare.limit": "最多可选择 {n} 台设备进行对比。",
+  "compare.keys": "使用左右方向键查看记录，Home 跳至开头，End 跳至末尾。",
+  "compare.series": "测量设备",
+  "compare.last": "最新记录",
+  "compare.offline": "无法获取设备列表，仅显示此电脑上保存的历史记录。",
+
   "view.rooms": "房间",
   "room.overview": "所有房间",
   "room.trend": "过去 24 小时趋势",
@@ -66,6 +75,12 @@ const zhCN: Dict = {
   "home.unavailable": "获取失败",
   "home.devicesFailed": "无法刷新设备列表。",
   "home.scenesFailed": "无法刷新场景。",
+  "attention.all": "全部",
+  "attention.warning": "设备警告",
+  "attention.battery": "电量 ≤ 20%",
+  "attention.count": "{n} 台需检查",
+  "home.undo": "撤销",
+
   "home.statusFailed": "无法获取部分设备的状态。",
   "home.retryFailed": "重试失败的 {n} 台",
   "dev.position": "打开程度",
@@ -131,6 +146,8 @@ const zhCN: Dict = {
   "st.jammed": "卡住",
   "st.unknown": "状态未知",
   "st.latch": "锁舌已锁定",
+  "st.lockMismatch": "操作未生效",
+
   "st.confirming": "正在确认锁的状态…",
   "st.doorOpen": "门已开",
   "st.contactOpen": "打开",
@@ -352,6 +369,10 @@ const zhCN: Dict = {
   "err.api171": "网关离线",
   "err.api190": "设备内部错误（参数无效或设备无响应）",
   "err.history": "无法读取或写入历史记录（{detail}）",
+  "err.csvLocation": "请选择应用历史记录文件夹以外的位置。",
+  "hist.writeFailed": "无法保存 {names} 的记录。请检查可用空间和写入权限。",
+  "hist.retryWrite": "重新获取并保存",
+
   "err.csvExtension": "请使用 .csv 扩展名。",
   "err.storage": "无法在此电脑上保存设置。",
   "err.apiUnknown": "未知错误",

@@ -104,3 +104,21 @@ test("履歴の取得に失敗しても再試行で回復し、失敗を保存�
   assert.equal(values.at(-1).error, null);
   assert.equal(values.at(-1).data.samples[0][1], 22);
 });
+
+test("多数の機器の比較でも同時に読み込むのは3台まで。待機中に閉じた機器は読み込まない", async (t) => {
+  const calls = [];
+  const resolvers = [];
+  t.mock.method(api, "getHistory", (id) => new Promise((resolve) => {
+    calls.push(id);
+    resolvers.push(resolve);
+  }));
+  const close = ["A", "B", "C", "D", "E"].map((id) => subscribeHistory(id, "Meter", 30, () => {}));
+  t.after(() => close.forEach((f) => f()));
+  close[3]();
+  assert.deepEqual(calls, ["A", "B", "C"]);
+  resolvers.shift()(reading(1));
+  await flush();
+  assert.deepEqual(calls, ["A", "B", "C", "E"]);
+  resolvers.forEach((resolve) => resolve(reading(2)));
+  await flush();
+});

@@ -33,6 +33,15 @@ const fr: Dict = {
   "onb.connect": "Se connecter",
   "onb.note": "Vos identifiants sont enregistrés dans le coffre d’identifiants de cet ordinateur (Gestionnaire d’identifiants Windows / Trousseau macOS) et ne sont envoyés qu’à l’API officielle de SwitchBot.",
 
+  "view.history": "Historique",
+  "compare.noDevices": "Aucun appareil compatible avec l’historique.",
+  "compare.empty": "Aucune mesure pour cet indicateur sur la période choisie.",
+  "compare.limit": "Sélectionnez jusqu’à {n} appareils à comparer.",
+  "compare.keys": "Parcourez les mesures avec les flèches. Début et Fin affichent la première et la dernière.",
+  "compare.series": "Source",
+  "compare.last": "Dernière mesure",
+  "compare.offline": "Liste des appareils indisponible. Seul l’historique enregistré sur cet ordinateur est affiché.",
+
   "view.rooms": "Pièces",
   "room.overview": "Toutes les pièces",
   "room.trend": "Tendance sur 24 h",
@@ -66,6 +75,12 @@ const fr: Dict = {
   "home.unavailable": "Indisponible",
   "home.devicesFailed": "Impossible d’actualiser les appareils.",
   "home.scenesFailed": "Impossible d’actualiser les scènes.",
+  "attention.all": "Tout",
+  "attention.warning": "Alertes",
+  "attention.battery": "Pile ≤ 20 %",
+  "attention.count": "{n} à vérifier",
+  "home.undo": "Annuler",
+
   "home.statusFailed": "L’état de certains appareils est indisponible.",
   "home.retryFailed": "Réessayer pour {n} appareils",
   "dev.position": "Ouverture",
@@ -131,6 +146,8 @@ const fr: Dict = {
   "st.jammed": "Bloquée",
   "st.unknown": "État inconnu",
   "st.latch": "Loquet verrouillé",
+  "st.lockMismatch": "Changement non confirmé",
+
   "st.confirming": "Vérification de la serrure…",
   "st.doorOpen": "Porte ouverte",
   "st.contactOpen": "Ouvert",
@@ -352,6 +369,10 @@ const fr: Dict = {
   "err.api171": "Le hub est hors ligne",
   "err.api190": "Erreur interne de l’appareil (paramètre invalide ou absence de réponse)",
   "err.history": "Impossible de lire ou d’enregistrer l’historique ({detail})",
+  "err.csvLocation": "Choisissez un emplacement en dehors du dossier d’historique de l’application.",
+  "hist.writeFailed": "Impossible d’enregistrer les mesures de {names}. Vérifiez l’espace disponible et les droits d’écriture.",
+  "hist.retryWrite": "Actualiser et enregistrer",
+
   "err.csvExtension": "Utilisez l’extension .csv.",
   "err.storage": "Impossible d’enregistrer les réglages sur cet ordinateur.",
   "err.apiUnknown": "Erreur inconnue",

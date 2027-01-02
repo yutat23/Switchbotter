@@ -33,6 +33,15 @@ const ko: Dict = {
   "onb.connect": "연결",
   "onb.note": "인증 정보는 이 PC의 자격 증명 저장소(Windows 자격 증명 관리자 / macOS 키체인)에 저장되며, SwitchBot 공식 API로만 전송됩니다.",
 
+  "view.history": "환경 기록",
+  "compare.noDevices": "기록을 지원하는 기기가 없습니다.",
+  "compare.empty": "선택한 기간에 이 항목의 기록이 없습니다.",
+  "compare.limit": "기기를 최대 {n}대까지 선택하여 비교할 수 있습니다.",
+  "compare.keys": "좌우 화살표로 기록을 탐색하고 Home과 End로 처음과 끝으로 이동합니다.",
+  "compare.series": "측정 기기",
+  "compare.last": "최근 기록",
+  "compare.offline": "기기 목록을 가져올 수 없어 이 컴퓨터에 저장된 기록만 표시합니다.",
+
   "view.rooms": "방",
   "room.overview": "모든 방",
   "room.trend": "지난 24시간 추이",
@@ -66,6 +75,12 @@ const ko: Dict = {
   "home.unavailable": "조회 실패",
   "home.devicesFailed": "기기 목록을 새로 고칠 수 없습니다.",
   "home.scenesFailed": "장면을 새로 고칠 수 없습니다.",
+  "attention.all": "전체",
+  "attention.warning": "기기 경고",
+  "attention.battery": "배터리 20% 이하",
+  "attention.count": "{n}대 확인 필요",
+  "home.undo": "실행 취소",
+
   "home.statusFailed": "일부 기기의 상태를 가져오지 못했습니다.",
   "home.retryFailed": "실패한 {n}대 다시 시도",
   "dev.position": "열림 정도",
@@ -131,6 +146,8 @@ const ko: Dict = {
   "st.jammed": "걸림 오류",
   "st.unknown": "상태 알 수 없음",
   "st.latch": "래치 잠김",
+  "st.lockMismatch": "변경이 반영되지 않았습니다",
+
   "st.confirming": "잠금 상태 확인 중…",
   "st.doorOpen": "문 열림",
   "st.contactOpen": "열림",
@@ -352,6 +369,10 @@ const ko: Dict = {
   "err.api171": "허브가 오프라인입니다",
   "err.api190": "기기 내부 오류(잘못된 매개변수 또는 응답 없음)",
   "err.history": "기록을 읽거나 쓸 수 없습니다({detail})",
+  "err.csvLocation": "앱의 기록 폴더 외부에 저장해 주세요.",
+  "hist.writeFailed": "{names}의 기록을 저장하지 못했습니다. 여유 공간과 쓰기 권한을 확인해 주세요.",
+  "hist.retryWrite": "다시 가져와 저장",
+
   "err.csvExtension": ".csv 확장자로 저장하세요.",
   "err.storage": "이 컴퓨터에 설정을 저장할 수 없습니다.",
   "err.apiUnknown": "알 수 없는 오류",

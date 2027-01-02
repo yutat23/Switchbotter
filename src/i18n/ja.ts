@@ -31,6 +31,15 @@ const ja = {
   "onb.connect": "接続する",
   "onb.note": "認証情報はこの PC の資格情報ストア（Windows 資格情報マネージャー / macOS キーチェーン）に保存され、SwitchBot の公式 API にだけ送信されます。",
 
+  "view.history": "環境履歴",
+  "compare.noDevices": "履歴に対応する機器がありません。",
+  "compare.empty": "この期間にこの項目の記録はありません。",
+  "compare.limit": "グラフに最大{n}台まで表示できます。",
+  "compare.keys": "左右の矢印キーで記録を移動、Homeで先頭、Endで末尾",
+  "compare.series": "測定元",
+  "compare.last": "最終記録",
+  "compare.offline": "機器一覧を取得できないため、このPCの履歴だけを表示しています。",
+
   "view.rooms": "部屋",
   "room.overview": "部屋一覧",
   "room.trend": "過去24時間の推移",
@@ -64,6 +73,12 @@ const ja = {
   "home.unavailable": "取得失敗",
   "home.devicesFailed": "機器一覧を更新できませんでした。",
   "home.scenesFailed": "シーンを更新できませんでした。",
+  "attention.all": "すべて",
+  "attention.warning": "機器の警告",
+  "attention.battery": "電池20%以下",
+  "attention.count": "要確認 {n}台",
+  "home.undo": "元に戻す",
+
   "home.statusFailed": "一部の機器の状態を取得できませんでした。",
   "home.retryFailed": "取得失敗の{n}台を再試行",
   "dev.position": "開き具合",
@@ -129,6 +144,8 @@ const ja = {
   "st.jammed": "エラー（詰まり）",
   "st.unknown": "状態不明",
   "st.latch": "ラッチ施錠",
+  "st.lockMismatch": "操作が反映されていません",
+
   "st.confirming": "ロックの状態を確認中…",
   "st.doorOpen": "ドア開",
   "st.contactOpen": "開",
@@ -350,6 +367,10 @@ const ja = {
   "err.api171": "ハブがオフラインです",
   "err.api190": "デバイス内部エラー（パラメータが不正か、デバイスが応答しません）",
   "err.history": "履歴を読み書きできませんでした（{detail}）",
+  "err.csvLocation": "履歴の保存フォルダー以外の場所を選んでください。",
+  "hist.writeFailed": "{names} の履歴を保存できませんでした。空き容量と書き込み権限を確認してください。",
+  "hist.retryWrite": "再取得して記録",
+
   "err.csvExtension": "拡張子を .csv にして保存してください。",
   "err.storage": "設定をこのPCに保存できませんでした。",
   "err.apiUnknown": "不明なエラー",

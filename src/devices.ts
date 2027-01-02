@@ -29,7 +29,7 @@ export type Category =
   | "remote"
   | "hub";
 
-export type View = "all" | "rooms" | "favorite" | "group" | "scene" | "powered" | "attention" | Category;
+export type View = "all" | "rooms" | "history" | "favorite" | "group" | "scene" | "powered" | "attention" | Category;
 
 export interface DeviceItem extends Device {
   kind: Kind;
@@ -125,6 +125,7 @@ export const KIND_ICON: Record<Kind, IconName> = {
 export const VIEWS: { id: View; icon: IconName }[] = [
   { id: "all", icon: "home" },
   { id: "rooms", icon: "rooms" },
+  { id: "history", icon: "chart" },
   { id: "favorite", icon: "star" },
   { id: "group", icon: "layers" },
   { id: "scene", icon: "sparkles" },
@@ -245,6 +246,8 @@ export interface StatusEntry {
   at?: number;
   /** 施錠・解錠の送信後、実際の状態を確認している間。 */
   confirming?: boolean;
+  /** 最後の確認でも実際の施錠状態が要求と違っていた。 */
+  lockMismatch?: boolean;
   /** Rust から返ったエラー（表示時に翻訳する） */
   error?: unknown;
 }

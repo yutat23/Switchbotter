@@ -6,6 +6,7 @@ import {
   loadChoice,
   loadLocal,
   saveLocal,
+  type DeviceList,
 } from "../api";
 import { groupMembers, useCommands, type RunFn } from "../commands";
 import { useHomeData } from "../useHomeData";
@@ -20,13 +21,14 @@ import {
   type StatusEntry,
   type View,
 } from "../devices";
-import { isHistoryDevice, type Metric } from "../history";
+import { isHistoryDevice, type HistoryRange, type Metric } from "../history";
 import { homeSections, makeMatcher, quickViews, sceneArt } from "../home";
 import { useI18n } from "../i18n";
 import { applyReorder, clearDeviceCache, INTERVALS, loadPrefs, moveItem, savePrefs, sortByOrder, toggleIn, type DeviceGroup, type Prefs } from "../prefs";
 import { moveDevice, roomLookup, saveRoom, type Room } from "../rooms";
 import { startAutoCheck, updateInProgress } from "../updater";
 import { useIdleRelease } from "../idle";
+import { Attention, RetryFailed } from "./Attention";
 import { ContextMenu, type MenuEntry } from "./ContextMenu";
 import { Spinner, StorageWarning } from "./Controls";
 import { DeviceCard } from "./DeviceCard";
@@ -41,6 +43,7 @@ import { WindowControls } from "./WindowControls";
 import "../rooms.css";
 
 const GroupEditor = lazy(() => import("./GroupEditor").then((m) => ({ default: m.GroupEditor })));
+const HistoryOverview = lazy(() => import("./HistoryOverview").then((m) => ({ default: m.HistoryOverview })));
 const HistorySheet = lazy(() => import("./HistorySheet").then((m) => ({ default: m.HistorySheet })));
 const RoomEditor = lazy(() => import("./RoomEditor").then((m) => ({ default: m.RoomEditor })));
 const AssignRoom = lazy(() => import("./RoomEditor").then((m) => ({ default: m.AssignRoom })));
@@ -52,6 +55,7 @@ interface Toast {
   id: number;
   text: string;
   tone: "error" | "info";
+  undoHide?: { deviceId: string; favoriteIndex: number };
 }
 
 const CATEGORY_ORDER: Category[] = [
@@ -100,9 +104,10 @@ const ItemTile = memo(function ItemTile({ item, entry, busy, favorite, toggle, r
   );
 });
 
-export function Home({ onLogout }: { onLogout: () => void }) {
+export function Home({ initialList, onLogout }: { initialList?: DeviceList; onLogout: () => void }) {
   const { t, err, lang } = useI18n();
-  const [view, setView] = useState<View>(() => loadChoice("view", VIEWS.map((v) => v.id), "all"));
+  const [preferredView, setView] = useState<View>(() =>
+    !inTauri && location.hash === "#compare" ? "history" : loadChoice("view", VIEWS.map((v) => v.id), "all"));
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"grid" | "list">(() =>
     !inTauri && new URLSearchParams(location.search).has("list") ? "list" : loadChoice("layout", ["grid", "list"] as const, "grid"),
@@ -115,7 +120,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
   const [groupEditor, setGroupEditor] = useState<{ group?: DeviceGroup; deleting?: boolean } | null>(null);
-  const [history, setHistory] = useState<{ id: string; metric?: Metric["id"] } | null>(() =>
+  const [history, setHistory] = useState<{ id: string; metric?: Metric["id"]; range?: HistoryRange } | null>(() =>
     !inTauri && location.hash === "#history" ? { id: "M1" } : null);
   const [roomSelection, setRoomSelection] = useState<RoomSelection | null>(null);
   const [roomEditor, setRoomEditor] = useState<{ room?: Room; initialDeviceId?: string } | null>(null);
@@ -133,13 +138,13 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     };
   }, []);
 
-  const pushToast = useCallback((text: string, tone: Toast["tone"] = "error") => {
+  const pushToast = useCallback((text: string, tone: Toast["tone"] = "error", undoHide?: Toast["undoHide"]) => {
     const id = ++toastId.current;
-    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    setToasts((t) => [...t.slice(-2), { id, text, tone, undoHide }]);
     const timer = setTimeout(() => {
       toastTimers.current.delete(timer);
       setToasts((t) => t.filter((x) => x.id !== id));
-    }, 5000);
+    }, undoHide ? 8000 : 5000);
     toastTimers.current.add(timer);
   }, []);
 
@@ -154,9 +159,12 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   }, []);
 
   const {
-    store, statuses, list, scenes, allDevices, loading, lastUpdated, listError, sceneError, loadAll,
-    statusIds, historyDeviceCount, historyBg, historyBusy, historyError, changeHistoryBg, retryHistory, stop,
-  } = useHomeData(prefs, intervalMin);
+    store, statuses, list, scenes, allDevices, offlineDevices, loading, lastUpdated, listError, sceneError, loadAll,
+    statusIds, historyDeviceCount, historyBg, historyBusy, historyError, historySaveError, historyFailures,
+    changeHistoryBg, retryHistory, clearHistory, stop,
+  } = useHomeData(prefs, intervalMin, initialList);
+  const offline = offlineDevices.length > 0;
+  const view = offline ? "history" : preferredView;
   const refreshStatus = store.refresh;
   const { run: runCommand, runGroup: runGroupCommand, runScene, busy } = useCommands(store, pushToast);
   useEffect(() => startAutoCheck(), []);
@@ -197,6 +205,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
   );
   const sortedScenes = useMemo(() => sortByOrder(scenes, (s) => s.sceneId, prefs.order), [scenes, prefs.order]);
   const roomByDevice = useMemo(() => roomLookup(prefs.rooms), [prefs.rooms]);
+  const historyDevices = useMemo(() => offline
+    ? sortByOrder(offlineDevices, (d) => d.deviceId, prefs.order)
+    : devices.filter(isHistoryDevice), [devices, offline, offlineDevices, prefs.order]);
 
   const quick = useMemo(() => quickViews(devices, statuses, t), [devices, statuses, t]);
 
@@ -227,6 +238,16 @@ export function Home({ onLogout }: { onLogout: () => void }) {
 
   const toggleFavorite = useCallback((id: string) =>
     updatePrefs((p) => ({ ...p, favorites: toggleIn(p.favorites, id) })), [updatePrefs]);
+
+  const unhide = (id: string, favoriteIndex = -1) => {
+    setToasts((items) => items.filter((toast) => toast.undoHide?.deviceId !== id));
+    if (!prefsRef.current.hidden.includes(id)) return;
+    updatePrefs((p) => {
+      const favorites = p.favorites.slice();
+      if (favoriteIndex >= 0 && !favorites.includes(id)) favorites.splice(favoriteIndex, 0, id);
+      return { ...p, favorites, hidden: p.hidden.filter((x) => x !== id) };
+    });
+  };
 
   const toggleSection = (v: View) => {
     const next = toggleIn(collapsed, v);
@@ -281,10 +302,6 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     saveLocal("refreshMinutes", m);
   };
 
-  const clearHistory = async () => {
-    await api.clearHistory();
-    window.dispatchEvent(new Event("history-cleared"));
-  };
   const closeHistory = useCallback(() => setHistory(null), []);
 
   const reorder = useCallback(
@@ -389,8 +406,10 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       label: t("menu.hide"),
       icon: "hide",
       onSelect: () => {
+        const name = (device ?? remoteById.get(id))?.deviceName ?? "";
+        const favoriteIndex = prefsRef.current.favorites.indexOf(id);
         updatePrefs((p) => ({ ...p, hidden: [...p.hidden, id], favorites: p.favorites.filter((x) => x !== id) }));
-        pushToast(t("home.hiddenToast"), "info");
+        pushToast(`${name} · ${t("home.hiddenToast")}`, "info", { deviceId: id, favoriteIndex });
       },
     });
     return items;
@@ -420,6 +439,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     const c: Partial<Record<View, number>> = {
       all: devices.length + remotes.length,
       rooms: prefs.rooms.length,
+      history: historyDevices.length,
       powered: quick.powered.size,
       attention: quick.attention.size,
       group: groups.length,
@@ -433,7 +453,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     devices.forEach((d) => (c[d.category] = (c[d.category] ?? 0) + 1));
     if (remotes.length) c.remote = remotes.length;
     return c;
-  }, [devices, remotes, groups, scenes, favorites, quick, prefs.rooms.length]);
+  }, [devices, remotes, groups, scenes, favorites, quick, prefs.rooms.length, historyDevices.length]);
 
   const renderTile = (id: string) => {
     const g = groupById.get(id);
@@ -492,18 +512,43 @@ export function Home({ onLogout }: { onLogout: () => void }) {
       <button className="pill" onClick={() => setQuery("")}>{t("home.clearSearch")}</button>
     </Empty>
   );
-  const historyDevice = history ? deviceById.get(history.id) : undefined;
+  const historyDevice = history ? historyDevices.find((d) => d.deviceId === history.id) : undefined;
   const assignDevice = assignId ? deviceById.get(assignId) ?? remoteById.get(assignId) : undefined;
+  // 一覧の更新で対象がなくなった場合も、ショートカットや待機時の解放を止め続けない。
+  useEffect(() => {
+    if (!list && !listError) return;
+    if (history && !historyDevice) setHistory(null);
+    if (assignId && !assignDevice) setAssignId(null);
+  }, [list, listError, history, historyDevice, assignId, assignDevice]);
+  const writeFailures = historyDevices.filter((d) => historyFailures.includes(d.deviceId));
+  const recordingWarning = historyError != null ? (
+    <div className="refresh-warning write-warning" role="alert">
+      <Icon name="alert" size={16} />
+      <span>{err(historyError)}</span>
+      <button className="pill" disabled={historyBusy} onClick={retryHistory}>{t("upd.retry")}</button>
+    </div>
+  ) : writeFailures.length ? (
+    <div className="refresh-warning write-warning" role="alert">
+      <Icon name="alert" size={16} />
+      <span>{t("hist.writeFailed", { names: writeFailures.map((d) => d.deviceName).join(lang === "ja" ? "、" : ", ") })}</span>
+      {!offline && <button className="pill" disabled={writeFailures.some((d) => statuses[d.deviceId]?.loading)}
+        onClick={() => refreshStatus(writeFailures.map((d) => d.deviceId))}>{t("hist.retryWrite")}</button>}
+    </div>
+  ) : null;
   const homeRooms = prefs.rooms.filter((r) => match(r.name));
   const createGroup = () => setGroupEditor({});
   let content;
-  if (!list && loading) {
+  if (!list && !offline && loading) {
     content = <SkeletonGrid />;
-  } else if (!list) {
+  } else if (!list && !offline) {
     content = (
       <Empty icon="alert" text={listError ? err(listError) : t("home.unavailable")}>
         <button className="pill" onClick={loadAll}>{t("upd.retry")}</button>
       </Empty>
+    );
+  } else if (view === "history") {
+    content = (
+      <HistoryOverview devices={historyDevices} rooms={roomByDevice} matches={match} noMatch={noMatch} onOpen={setHistory} />
     );
   } else if (view === "all") {
     const sections = homeSections(sceneIds, q ? [] : favoriteIds, [
@@ -513,6 +558,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     content = (
       <>
         {!q && <SummaryChips devices={devices} statuses={statuses} onSelect={changeView} />}
+        {!q && <RetryFailed ids={[...quick.failed]} statuses={statuses} retry={refreshStatus} />}
         {!!homeRooms.length && (
           <section className="section">
             <div className="section-head room-heading">
@@ -593,22 +639,9 @@ export function Home({ onLogout }: { onLogout: () => void }) {
     content = favoriteIds.length ? grid(favoriteIds) : q ? noMatch : <Empty icon="star" text={t("home.noFavorites")} />;
   } else if (view === "attention" || view === "powered") {
     const ids = visibleDevices.map((d) => d.deviceId).filter((id) => quick[view].has(id));
-    const failed = ids.filter((id) => statuses[id]?.error != null);
-    content = ids.length ? (
-      <>
-        {failed.length > 0 && (
-          <div className="refresh-warning" role="status">
-            <Icon name="alert" size={16} />
-            <span>{t("home.statusFailed")}</span>
-            <button className="pill" disabled={failed.some((id) => statuses[id].loading)}
-              onClick={() => refreshStatus(failed)}>
-              <Icon name="refresh" size={14} />{t("home.retryFailed", { n: failed.length })}
-            </button>
-          </div>
-        )}
-        {grid(ids)}
-      </>
-    ) : loading ? <SkeletonGrid /> : q ? noMatch : (
+    content = ids.length ? (view === "attention"
+      ? <Attention ids={ids} quick={quick} statuses={statuses} retry={refreshStatus} grid={grid} />
+      : grid(ids)) : loading ? <SkeletonGrid /> : q ? noMatch : (
       <Empty icon={view === "attention" ? "check" : "power"} text={t(view === "attention" ? "home.noAttention" : "home.noPowered")} />
     );
   } else {
@@ -647,7 +680,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           Switchbotter
         </div>
         <nav className="nav">
-          {shortcuts.map(navButton)}
+          {shortcuts.filter((v) => !offline || v.id === "history").map(navButton)}
           {categories.length > 0 && <div className="nav-heading">{t("home.devices")}</div>}
           {categories.map(navButton)}
         </nav>
@@ -689,7 +722,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
               </button>
             )}
           </div>
-          {view !== "scene" && (view !== "rooms" || roomSelection) && (
+          {view !== "history" && view !== "scene" && (view !== "rooms" || roomSelection) && (
             <div className="layout-picker">
               {(["grid", "list"] as const).map((mode) => (
                 <button
@@ -707,13 +740,13 @@ export function Home({ onLogout }: { onLogout: () => void }) {
               ))}
             </div>
           )}
-          <button
+          {view !== "history" && <button
             className="toolbar-btn"
             title={t(view === "rooms" ? "room.create" : "grp.create")}
             onClick={view === "rooms" ? createRoom : createGroup}
           >
             <Icon name="plus" size={16} />
-          </button>
+          </button>}
           <button
             className="toolbar-btn"
             title={t("home.refreshAll", { key: isMac ? "⌘R" : "Ctrl+R" })}
@@ -726,10 +759,11 @@ export function Home({ onLogout }: { onLogout: () => void }) {
         </header>
         {!settingsOpen && <StorageWarning />}
         <div className={`content layout-${layout}`} ref={contentRef}>
-          {list && (listError != null || sceneError != null) && (
+          {!settingsOpen && recordingWarning}
+          {(list || offline) && (listError != null || sceneError != null) && (
             <div className="refresh-warning" role="alert">
               <Icon name="alert" size={16} />
-              <span>{t(listError ? "home.devicesFailed" : "home.scenesFailed")} {err(listError ?? sceneError)}</span>
+              <span>{t(offline ? "compare.offline" : listError ? "home.devicesFailed" : "home.scenesFailed")} {err(listError ?? sceneError)}</span>
               <button className="pill" disabled={loading} onClick={loadAll}>{t("upd.retry")}</button>
             </div>
           )}
@@ -741,9 +775,12 @@ export function Home({ onLogout }: { onLogout: () => void }) {
 
       <div className="toasts" aria-live="polite">
         <UpdateBanner />
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.tone}`}>
-            {t.text}
+        {toasts.map(({ id, tone, text, undoHide }) => (
+          <div key={id} className={`toast ${tone}`}>
+            <span>{text}</span>
+            {undoHide && <button type="button" onClick={() => unhide(undoHide.deviceId, undoHide.favoriteIndex)}>
+              {t("home.undo")}
+            </button>}
           </div>
         ))}
       </div>
@@ -754,6 +791,7 @@ export function Home({ onLogout }: { onLogout: () => void }) {
             key={historyDevice.deviceId}
             device={historyDevice}
             initialMetric={history?.metric}
+            initialRange={history?.range}
             background={historyBg}
             onClose={closeHistory}
           />
@@ -806,20 +844,13 @@ export function Home({ onLogout }: { onLogout: () => void }) {
           historyDeviceCount={historyDeviceCount}
           historyBackground={historyBg}
           historyBusy={historyBusy}
-          historyError={historyError}
+          historySaveError={historySaveError}
+          recordingWarning={recordingWarning}
           onHistoryBackgroundChange={changeHistoryBg}
-          onRetryHistory={retryHistory}
           onClearHistory={clearHistory}
           hiddenItems={hiddenItems}
           onIntervalChange={changeInterval}
-          onUnhide={(id) => {
-            updatePrefs((p) => ({ ...p, hidden: p.hidden.filter((x) => x !== id) }));
-            const d = deviceById.get(id);
-            if (d && hasStatus(d)) {
-              store.setDevices(allDevices.filter((item) => !prefsRef.current.hidden.includes(item.deviceId)));
-              void refreshStatus([id]);
-            }
-          }}
+          onUnhide={unhide}
           onResetOrder={() => updatePrefs((p) => ({ ...p, order: [] }))}
           onLogout={logout}
           onClose={() => setSettingsOpen(false)}

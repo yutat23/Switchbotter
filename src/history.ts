@@ -13,7 +13,7 @@ export type HistoryRange = (typeof HISTORY_RANGES)[number];
 
 export const DAY = 24 * 60 * 60;
 /** 間がこれより空いたら線をつながない（自動更新が最長の30分でも途切れない長さ） */
-const GAP = 45 * 60;
+export const GAP = 45 * 60;
 
 export interface Metric {
   id: "temperature" | "humidity" | "co2" | "light";
@@ -24,6 +24,7 @@ export interface Metric {
   digits: number;
   /** 変化が小さいときに揺れを大げさに見せないための、縦軸の最小幅 */
   minSpan: number;
+  lightMax?: number;
   ticks?: number[];
 }
 
@@ -37,7 +38,7 @@ export const METRICS: Metric[] = [
 export function metricsForDevice(device: DeviceItem): Metric[] {
   const max = lightLevelMax(device.deviceType);
   return METRICS.map((m) => m.id === "light" && max
-    ? { ...m, unit: `/${max}`, ticks: max === 100 ? [1, 25, 50, 75, 100] : max === 20 ? [1, 5, 10, 15, 20] : [1, 3, 5, 7, 10] }
+    ? { ...m, lightMax: max, unit: `/${max}`, ticks: max === 100 ? [1, 25, 50, 75, 100] : max === 20 ? [1, 5, 10, 15, 20] : [1, 3, 5, 7, 10] }
     : m);
 }
 
@@ -119,7 +120,7 @@ export function segmentsOf(samples: Sample[], col: Metric["col"]): [number, numb
 const STEPS = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 
 /** 区切りのよい縦軸の目盛り（両端を含む） */
-export function yTicks({ min, max }: Stats, minSpan: number): number[] {
+export function yTicks({ min, max }: Pick<Stats, "min" | "max">, minSpan: number): number[] {
   const pad = Math.max(0, minSpan - (max - min)) / 2;
   const [lo, hi] = [min - pad, max + pad];
   const step = STEPS.find((s) => (hi - lo) / s <= 4) ?? 10_000;
