@@ -325,6 +325,12 @@ const zhCN: Dict = {
   "set.accountSub": "删除已保存的令牌和密钥",
   "set.logout": "解除关联",
   "set.logoutConfirm": "确认解除",
+  "set.star": "喜欢 Switchbotter 吗？",
+  "set.starSub": "欢迎在 GitHub 上点亮 Star，支持后续开发。",
+  "set.github": "在 GitHub 上查看",
+  "set.feedback": "反馈问题或建议功能",
+  "set.feedbackSub": "欢迎在 GitHub 上提交 Issue。",
+  "set.issue": "提交 Issue",
   "set.keys": "{r} 刷新 · {f} 搜索 · {s} 设置",
   "set.done": "完成",
   "upd.title": "版本 {v}",
@@ -380,6 +386,7 @@ const zhCN: Dict = {
   "err.emptyCredentials": "请输入令牌和密钥",
   "err.keychain": "无法访问凭据存储：{detail}",
   "err.autostart": "无法更改登录时启动设置：{detail}",
+  "err.openLink": "无法打开浏览器：{detail}",
   "err.internal": "内部错误：{detail}",
 };
 

@@ -323,6 +323,12 @@ const ja = {
   "set.accountSub": "保存されているトークンとシークレットを削除します",
   "set.logout": "連携を解除",
   "set.logoutConfirm": "本当に解除する",
+  "set.star": "Switchbotterを気に入っていただけましたか？",
+  "set.starSub": "GitHubのスターで応援していただけると、開発の励みになります。",
+  "set.github": "GitHubで見る",
+  "set.feedback": "不具合の報告・機能の要望",
+  "set.feedbackSub": "GitHubのIssueで受け付けています。",
+  "set.issue": "Issueを書く",
   "set.keys": "{r} 更新 · {f} 検索 · {s} 設定",
   "set.done": "完了",
   "upd.title": "バージョン {v}",
@@ -378,6 +384,7 @@ const ja = {
   "err.emptyCredentials": "トークンとシークレットを入力してください",
   "err.keychain": "資格情報ストアにアクセスできませんでした: {detail}",
   "err.autostart": "自動起動を設定できませんでした: {detail}",
+  "err.openLink": "ブラウザーを開けませんでした: {detail}",
   "err.internal": "内部エラー: {detail}",
 } as const;
 

@@ -151,6 +151,7 @@ export const api = {
   getAutostart: () => invoke<boolean>("get_autostart"),
   setAutostart: (enabled: boolean) => invoke<void>("set_autostart", { enabled }),
   setTrayLabels: (open: string, quit: string) => invoke<void>("set_tray_labels", { open, quit }),
+  openGithub: (page: "repository" | "newIssue") => invoke<void>("open_github", { page }),
 };
 
 export { loadChoice, loadLocal, saveLocal } from "./storage";

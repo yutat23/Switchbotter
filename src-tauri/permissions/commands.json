@@ -30,7 +30,8 @@
           "clear_history",
           "get_autostart",
           "set_autostart",
-          "set_tray_labels"
+          "set_tray_labels",
+          "open_github"
         ]
       }
     },

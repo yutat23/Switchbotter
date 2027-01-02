@@ -325,6 +325,12 @@ const zhTW: Dict = {
   "set.accountSub": "刪除已儲存的權杖與密鑰",
   "set.logout": "解除連結",
   "set.logoutConfirm": "確定解除",
+  "set.star": "喜歡 Switchbotter 嗎？",
+  "set.starSub": "歡迎在 GitHub 上給顆 Star，支持後續開發。",
+  "set.github": "在 GitHub 上查看",
+  "set.feedback": "回報問題或建議功能",
+  "set.feedbackSub": "歡迎在 GitHub 上提交 Issue。",
+  "set.issue": "提交 Issue",
   "set.keys": "{r} 重新整理 · {f} 搜尋 · {s} 設定",
   "set.done": "完成",
   "upd.title": "版本 {v}",
@@ -380,6 +386,7 @@ const zhTW: Dict = {
   "err.emptyCredentials": "請輸入權杖與密鑰",
   "err.keychain": "無法存取憑證存放區：{detail}",
   "err.autostart": "無法變更登入時啟動設定：{detail}",
+  "err.openLink": "無法開啟瀏覽器：{detail}",
   "err.internal": "內部錯誤：{detail}",
 };
 
