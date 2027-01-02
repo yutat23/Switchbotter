@@ -1,0 +1,54 @@
+name: 不具合の報告 / Bug report
+description: うまく動かないところを教えてください / Tell us what is not working
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        日本語でも英語でもかまいません。Issue は誰でも読めるので、**トークン、シークレット、機器の ID は書かないでください**。スクリーンショットに写っていないかもご確認ください。
+
+        Japanese or English is fine. Issues are public, so **do not include your token, secret or device IDs**, and check your screenshots for them.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 何が起きましたか？ / What happened?
+      description: 期待していた動作と、表示されたエラーもあれば書いてください。 / Include what you expected and any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順 / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: input
+    id: version
+    attributes:
+      label: Switchbotter のバージョン / Switchbotter version
+      description: 設定画面のいちばん下に表示されています。 / Shown at the bottom of Settings.
+      placeholder: "0.4.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 機器の種類 / Device model
+      description: 特定の機器で起きる場合は書いてください。 / If it happens with a specific device.
+      placeholder: Smart Lock Pro, Hub 2
+  - type: textarea
+    id: extra
+    attributes:
+      label: 補足・スクリーンショット / Additional details or screenshots

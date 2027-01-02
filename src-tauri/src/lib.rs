@@ -469,7 +469,7 @@ enum GithubPage {
 fn open_github(page: GithubPage) -> AppResult<()> {
     let url = match page {
         GithubPage::Repository => "https://github.com/yutat23/Switchbotter",
-        GithubPage::NewIssue => "https://github.com/yutat23/Switchbotter/issues/new",
+        GithubPage::NewIssue => "https://github.com/yutat23/Switchbotter/issues/new/choose",
     };
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| AppError::with("openLink", e))
 }

@@ -161,7 +161,7 @@ export async function mockInvoke(cmd: string, args: Record<string, any> = {}): P
       autostart = args.enabled;
       return;
     case "open_github":
-      window.open("https://github.com/yutat23/Switchbotter" + (args.page === "newIssue" ? "/issues/new" : ""), "_blank", "noopener");
+      window.open("https://github.com/yutat23/Switchbotter" + (args.page === "newIssue" ? "/issues/new/choose" : ""), "_blank", "noopener");
       return;
     case "get_devices":
       if (params.has("catalog-error")) throw { code: "network", detail: "Demo" };

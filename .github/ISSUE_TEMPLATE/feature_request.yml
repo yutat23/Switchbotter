@@ -1,0 +1,27 @@
+name: 機能の要望 / Feature request
+description: ほしい機能や改善案を教えてください / Suggest a feature or an improvement
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        日本語でも英語でもかまいません。Issue は誰でも読めるので、トークン、シークレット、機器の ID は書かないでください。
+
+        Japanese or English is fine. Issues are public, so do not include your token, secret or device IDs.
+  - type: textarea
+    id: request
+    attributes:
+      label: どんなことができるとうれしいですか？ / What would you like to be able to do?
+      description: 使いたい場面や、今困っていることもあると助かります。 / It helps to know when you would use it or what is difficult today.
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 機器の種類 / Device model
+      description: 特定の機器に関する要望の場合は書いてください。 / If it is about a specific device.
+      placeholder: Smart Lock Pro, Hub 2
+  - type: textarea
+    id: extra
+    attributes:
+      label: 補足・スクリーンショット / Additional details or screenshots
