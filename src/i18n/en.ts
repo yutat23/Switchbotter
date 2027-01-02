@@ -146,6 +146,9 @@ const en: Dict = {
   "st.jammed": "Jammed",
   "st.unknown": "Unknown state",
   "st.latch": "Latch engaged",
+  "st.halfLocked": "Partly locked",
+  "st.locking": "Locking…",
+  "st.unlocking": "Unlocking…",
   "st.lockMismatch": "Change not confirmed",
 
   "st.confirming": "Checking the lock…",

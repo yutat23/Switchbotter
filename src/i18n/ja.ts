@@ -144,6 +144,9 @@ const ja = {
   "st.jammed": "エラー（詰まり）",
   "st.unknown": "状態不明",
   "st.latch": "ラッチ施錠",
+  "st.halfLocked": "半施錠",
+  "st.locking": "施錠しています…",
+  "st.unlocking": "解錠しています…",
   "st.lockMismatch": "操作の反映を確認できません",
 
   "st.confirming": "ロックの状態を確認中…",

@@ -496,18 +496,74 @@ test("施錠の反映が遅れて古い状態が返っても、確認を続け�
   assert.equal(calls, 4);
 });
 
-test("操作後に詰まりが報告されたら、残りの確認を待たずに知らせる", async (t) => {
+test("操作後の詰まりはすぐに知らせて操作し直せるようにし、遅れて届いた古い詰まりなら反映後の状態に直す", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
   let lockState = "unlocked";
-  const store = new StatusStore(async () => ({ lockState }));
-  t.after(store.reset);
-  store.setDevices([device("L", "Smart Lock")]);
-  await store.refresh(["L"]);
-  store.afterCommand("L", { lockState: "locked" });
+  const main = new StatusStore(async () => ({ lockState }));
+  const tray = new StatusStore();
+  for (const store of [main, tray]) {
+    t.after(store.reset);
+    store.setDevices([device("L", "Smart Lock")]);
+  }
+  await main.refresh(["L"]);
+  main.afterCommand("L", { lockState: "locked" });
   lockState = "jammed";
-  t.mock.timers.tick(4000);
+  for (const delay of [4000, 8000]) {
+    t.mock.timers.tick(delay);
+    await flush();
+    tray.syncCache();
+    for (const store of [main, tray]) {
+      assert.equal(store.snapshot().L.data.lockState, "jammed");
+      assert.ok(!store.snapshot().L.confirming);
+      assert.equal(store.snapshot().L.lockMismatch, true);
+    }
+  }
+  lockState = "locked";
+  t.mock.timers.tick(15_000);
   await flush();
-  assert.equal(store.snapshot().L.data.lockState, "jammed");
-  assert.ok(!store.snapshot().L.confirming);
-  assert.equal(store.snapshot().L.lockMismatch, true);
+  tray.syncCache();
+  for (const store of [main, tray]) {
+    assert.equal(store.snapshot().L.data.lockState, "locked");
+    assert.ok(!store.snapshot().L.lockMismatch);
+  }
+  assert.equal(main.hasWork(), false);
+});
+
+test("施錠・解錠の確認中にシーンを実行しても、反映前の状態で確定しない", async (t) => {
+  for (const runner of ["main", "tray"]) {
+    storage.clear();
+    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
+    let lockState = "locked";
+    const stores = Object.fromEntries(["main", "tray"].map((name) => [name, new StatusStore(async () => ({ lockState }))]));
+    const { main, tray } = stores;
+    for (const store of [main, tray]) {
+      t.after(store.reset);
+      store.setDevices([device("L", "Smart Lock")]);
+    }
+    await main.refresh(["L"]);
+    main.afterCommand("L", { lockState: "unlocked" });
+    tray.syncCache();
+    t.mock.timers.tick(2000);
+    stores[runner].afterScene();
+    // 別画面には storage イベントでシーンと状態が届く。
+    const other = runner === "main" ? tray : main;
+    other.followScene(JSON.parse(storage.get(CACHE.lastScene)));
+    for (const store of [main, tray]) store.syncCache(Date.now(), false);
+    for (const delay of [4000, 8000]) {
+      t.mock.timers.tick(delay);
+      await flush();
+      for (const store of [main, tray]) store.syncCache(Date.now(), false);
+      for (const store of [main, tray]) assert.equal(store.snapshot().L.confirming, true, runner);
+    }
+    lockState = "unlocked";
+    t.mock.timers.tick(15_000);
+    await flush();
+    tray.syncCache(Date.now(), false);
+    for (const store of [main, tray]) {
+      assert.equal(store.snapshot().L.data.lockState, "unlocked", runner);
+      assert.ok(!store.snapshot().L.confirming && !store.snapshot().L.lockMismatch);
+      store.reset();
+    }
+    t.mock.timers.reset();
+  }
 });

@@ -130,9 +130,14 @@ export function DeviceCard({ device, entry, busy, favorite, onFavorite, onRetry,
       break;
     case "lock":
       if (entry?.lockMismatch) sub = <span role="alert">{sum.sub} · {t("st.lockMismatch")}</span>;
-      controls = s.lockState === "locked" || s.lockState === "unlocked"
-        ? <LockButton locked={on} disabled={disabled} onCommand={onCommand} />
-        : <Pill icon="refresh" onClick={onRetry} disabled={disabled || entry?.loading}>{t("menu.refresh")}</Pill>;
+      // 詰まりや半施錠の状態からも施錠し直せるようにする。
+      controls = (
+        <>
+          <LockButton locked={on} disabled={disabled} onCommand={onCommand} />
+          {s.lockState !== "locked" && s.lockState !== "unlocked"
+            && <Pill icon="refresh" onClick={onRetry} disabled={disabled || entry?.loading}>{t("menu.refresh")}</Pill>}
+        </>
+      );
       break;
     case "sensor": {
       const light = ambientLight(device, s);

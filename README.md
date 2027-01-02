@@ -34,7 +34,7 @@ Built with Tauri v2, React and TypeScript on top of the official SwitchBot API v
 
 </details>
 
-<sub>Screenshots use demo data from this branch. The latest published release may look different.</sub>
+<sub>Screenshots use demo data.</sub>
 
 ## Download
 

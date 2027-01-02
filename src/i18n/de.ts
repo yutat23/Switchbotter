@@ -146,6 +146,9 @@ const de: Dict = {
   "st.jammed": "Blockiert",
   "st.unknown": "Status unbekannt",
   "st.latch": "Falle verriegelt",
+  "st.halfLocked": "Teilweise verriegelt",
+  "st.locking": "Wird verriegelt…",
+  "st.unlocking": "Wird entriegelt…",
   "st.lockMismatch": "Änderung nicht bestätigt",
 
   "st.confirming": "Schloss wird geprüft…",
